@@ -1,4 +1,10 @@
 <!--
+Sync Impact Report (v1.2.4, 2026-12-13)
+- Principles II and IV now describe the R13 layout and proxy identity lifecycle.
+- Sources: docs/requirements.md R13 and docs/tech-stack.md.
+-->
+
+<!--
 Sync Impact Report (v1.2.3, 2026-11-06)
 - Version change: 1.2.2 → 1.2.3 (PATCH: Technology Constraints 字段值补充，非原则变更)
 - Modified: Technology Constraints —— 补充代码质量门禁工具链事实（specs/005-quality-gates，
@@ -81,15 +87,15 @@ Sync Impact Report (v1.0.0, 2026-08-28)
 
 ### II. CLAUDE_CONFIG_DIR 隔离机制（NON-NEGOTIABLE）
 
-- provider 路由 MUST 通过 `export CLAUDE_CONFIG_DIR` 指向 `~/.cc-select/profiles/<id>/` 实现；MUST NOT 通过直接 export `ANTHROPIC_*` 切换 provider——实测证明 `~/.claude/settings.json` 的 `env` 会覆盖 shell 变量，该路径对 claude 完全失效（engineering-decisions §6，2026-06-28 真机实测）。
+- provider 路由 MUST 通过 `export CLAUDE_CONFIG_DIR` 指向当前隔离模式的运行目录实现；MUST NOT 通过直接 export `ANTHROPIC_*` 切换 provider——实测证明 `~/.claude/settings.json` 的 `env` 会覆盖 shell 变量，该路径对 claude 完全失效（engineering-decisions §6，2026-06-28 真机实测）。
 - 官方 Claude provider 的语义是 `unset CLAUDE_CONFIG_DIR`（回默认 `~/.claude`），即「空 provider」，MUST NOT 写入任何 env。
 - `cc-select current` MUST 读 shell 环境变量 `$CC_SELECT_ACTIVE`，MUST NOT 读磁盘配置——磁盘配置是全局共享的模板，读它会误报当前 shell 的激活状态（engineering-decisions §3）。
-- 隔离粒度维持双模式（Mode A 全隔离 / Mode B 仅 settings.json 隔离，默认 B）；`use` 每次幂等重建 profile（自愈语义）MUST 保留。
+- Mode A 保留原始 Full 目录及用户数据，Mode B（默认）与 Mode P 使用独立派生目录。重复 `use` MUST 保留用户数据。
 - **Mode P（proxy，opt-in 第三模式，v1.2.0 新增，需求 R9）**：在「身份/路由分离」框架下豁免上述首条的字面约束——
   - claude env 只承载**恒定身份**：`ANTHROPIC_BASE_URL`=本地路由 daemon（经 profile settings.json 注入，仍借 CLAUDE_CONFIG_DIR 生效）、`ANTHROPIC_AUTH_TOKEN`=$CC_SELECT_TID 伪 token（shell 守卫式注入，每 shell 一次）；
   - provider 路由真值是 daemon 侧的**每请求路由表**（`~/.cc-select/routes.json`，tid → provider）；切换 MUST 经改路由表（`route switch`），MUST NOT 经 env 变更——本条与原则 I 同源（env 冻结 + 子进程不可改父 env）；
-  - `current` 在 `$CC_SELECT_TID` 存在且路由表有条目时，MUST 以路由表为 per-terminal 真值（它不是全局模板，恰是原则 II 本意所保护的对象）；
-  - 官方 provider 不参与 Mode P（v1）；Mode P 下 profile settings.json MUST NOT 含任何密钥（真值收敛 keychain，向原则 VI 的升级路径对齐）。
+  - `current` 在有效代理身份存在且路由表有条目时，MUST 以路由表为 per-terminal 真值（它不是全局模板，恰是原则 II 本意所保护的对象）；
+  - 官方 provider 不参与 Mode P（v1）；Mode P 下 profile settings.json MUST NOT 含任何密钥（显式启用钥匙串后，供应商清单保存引用）。
 
 ### III. 跨平台三 OS 不可遗漏
 
@@ -99,7 +105,7 @@ Sync Impact Report (v1.0.0, 2026-08-28)
 
 ### IV. 已定技术选型不漂移
 
-已定选型（真值在 docs/tech-stack.md）：Go 单二进制、本地 Web 服务 GUI（`cc-select gui` + 嵌入式前端）、JSON 两层存储（`providers.json` 元信息 + `profiles/<id>/settings.json` 真值，原子写 0600）、zsh/bash/PowerShell、en/zh i18n。
+已定选型（真值在 docs/tech-stack.md）：Go 单二进制、本地 Web 服务 GUI（`cc-select gui` + 嵌入式前端）、JSON 存储（`providers.json` 保存供应商声明，profile 保存运行设置并兼容旧版数据，原子写 0600）、zsh/bash/PowerShell、en/zh i18n。
 
 - 更改任一选型属于重大决策：MUST 先更新 docs/requirements.md 的开放问题表与 docs/tech-stack.md，再动代码。
 - 备选方案（桌面 App、SQLite、fish、Node/Rust）保留在文档中备查；在决策反转前 MUST NOT 混入实现。
@@ -154,4 +160,4 @@ Sync Impact Report (v1.0.0, 2026-08-28)
 - 合规审查：PR review 与 `/speckit-analyze` 检查宪法符合性；引入复杂度或偏离选型 MUST 在 PR 描述中给出理由。
 - 运行期开发指引：见仓库根 CLAUDE.md；文档治理规则：见 docs/README.md。
 
-**Version**: 1.2.3 | **Ratified**: 2026-08-28 | **Last Amended**: 2026-11-06
+**Version**: 1.2.4 | **Ratified**: 2026-08-28 | **Last Amended**: 2026-12-13
