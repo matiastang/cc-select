@@ -685,3 +685,28 @@ func TestProviderModeAcceptsProxy(t *testing.T) {
 		t.Fatalf("proxy not saved: %v", err)
 	}
 }
+
+func TestEditFieldsOverrideExistingValues(t *testing.T) {
+	setTempCfg(t)
+	_, _, err := execRoot(t, "", "add", "foo", "--preset", "deepseek", "--api-key", "fake", "--field", "FOO=old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = execRoot(t, "", "edit", "foo", "--field", "FOO=new", "--field", "ANTHROPIC_MODEL=changed", "--add-field", "BAR=kept", "--add-field", "DROP=temp", "--remove-field", "DROP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := cfg.Providers["foo"].Env
+	if env["FOO"] != "new" || env["ANTHROPIC_MODEL"] != "changed" || env["BAR"] != "kept" || env["DROP"] != "" {
+		t.Errorf("unexpected edited fields: %v", env)
+	}
+	for _, flag := range []string{"--add-field", "--field"} {
+		if _, _, err := execRoot(t, "", "edit", "foo", flag, "broken"); err == nil {
+			t.Errorf("invalid %s silently accepted", flag)
+		}
+	}
+}
