@@ -204,7 +204,8 @@ func (h *apiHandler) handleProvidersProbe(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var body struct {
-		Env map[string]string `json:"env"`
+		ProviderID string            `json:"providerId"`
+		Env        map[string]string `json:"env"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Env == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body: expect env object"})
@@ -212,6 +213,10 @@ func (h *apiHandler) handleProvidersProbe(w http.ResponseWriter, r *http.Request
 	}
 
 	env := body.Env
+	if err := resolveProbeAuth(body.ProviderID, env); err != nil {
+		writeJSON(w, http.StatusBadRequest, probe.Result{Error: &probe.ProbeError{Kind: probe.ErrAuth, Message: err.Error()}})
+		return
+	}
 	if t, ok := probeTargetOverride[env["ANTHROPIC_BASE_URL"]]; ok {
 		env = cloneEnvWithBase(env, t)
 	}

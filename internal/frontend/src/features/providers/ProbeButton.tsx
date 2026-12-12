@@ -12,13 +12,14 @@ interface ProbeResponse {
 }
 
 type ProbeButtonProps = {
+  providerId?: string;
   // 探测用 env 快照（向导当前表单值；未保存也可测）
   env: () => Record<string, string>;
 };
 
 // 「测试连接」（US6 / FR-016-017）：仅手动触发；四态（空闲/进行/成功/失败分类）。
 // 必填（认证 + base URL 时的模型）缺失则禁用——与后端 400 前置语义对齐。
-export function ProbeButton({ env }: ProbeButtonProps) {
+export function ProbeButton({ env, providerId }: ProbeButtonProps) {
   const { t } = useTranslation("providers");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ProbeResponse | null>(null);
@@ -35,7 +36,7 @@ export function ProbeButton({ env }: ProbeButtonProps) {
       const r = await fetch(`${API_BASE}/providers/probe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ env: snapshot }),
+        body: JSON.stringify({ providerId, env: snapshot }),
       });
       setResult((await r.json()) as ProbeResponse);
     } catch {

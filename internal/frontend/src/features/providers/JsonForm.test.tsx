@@ -461,4 +461,26 @@ describe("JsonForm", () => {
     );
     expect(screen.getByTestId("provider-api-key-input")).toHaveValue("");
   });
+
+  it("编辑时探测携带已有供应商 ID 以供后端核验引用", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      fetchCalls.push({ url, init });
+      if (url.includes("/presets")) return res(PRESET_LIST);
+      if (url.endsWith("/probe")) return res({ ok: true, model: "m", latencyMs: 1 });
+      return res({
+        id: "glm",
+        settings: {
+          env: {
+            ANTHROPIC_BASE_URL: "https://saved.invalid",
+            ANTHROPIC_MODEL: "m",
+            ANTHROPIC_AUTH_TOKEN: "$keychain:cc-select:glm:ANTHROPIC_AUTH_TOKEN",
+          },
+        },
+      });
+    });
+    renderWithI18n(<JsonForm mode="edit" id="glm" onCancel={vi.fn()} onSaved={vi.fn()} />);
+    await userEvent.click(await screen.findByTestId("probe-test-button"));
+    const call = fetchCalls.find((c) => c.url.endsWith("/probe"));
+    expect(JSON.parse(call!.init!.body as string).providerId).toBe("glm");
+  });
 });

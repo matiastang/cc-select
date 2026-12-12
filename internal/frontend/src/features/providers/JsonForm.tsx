@@ -156,7 +156,7 @@ export function JsonForm(props: JsonFormProps) {
         />
       </FormField>
 
-      <Credentials form={form} fields={fields} />
+      <Credentials form={form} fields={fields} providerId={props.id} />
       <AdvancedFields
         form={form}
         fields={fields}
@@ -190,14 +190,13 @@ type SectionProps = {
   fields: ReturnType<typeof useProviderFields>;
 };
 
-function Credentials({ form, fields }: SectionProps) {
+function Credentials({ form, fields, providerId }: SectionProps & { providerId?: string }) {
   const { t } = useTranslation("providers");
   const { loading, requestedPreset, presetDetail } = form;
   const { authField, apiKey, handleApiKeyChange, oauth, env } = fields;
   const [showKey, setShowKey] = useState(false);
   return (
     <>
-      {" "}
       {loading || requestedPreset ? (
         <p className="text-sm text-muted">{t("form.loadingRealConfig")}</p>
       ) : oauth ? (
@@ -246,7 +245,7 @@ function Credentials({ form, fields }: SectionProps) {
       )}
       {!loading && !requestedPreset && !oauth && (
         <div className="flex items-end">
-          <ProbeButton env={() => ({ ...env, [authField]: apiKey })} />
+          <ProbeButton providerId={providerId} env={() => ({ ...env, [authField]: apiKey })} />
         </div>
       )}
     </>
