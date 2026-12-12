@@ -33,6 +33,9 @@ jobs:
       - name: Install frontend deps
         run: cd internal/frontend && npm ci
 
+      - name: Test desktop release aggregation
+        run: python3 scripts/test_desktop_release.py
+
       - name: Run static checks
         run: make check
 
