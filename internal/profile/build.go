@@ -55,9 +55,11 @@ func Sync(id string, env map[string]string, mode prefs.Mode) (dir string, warnin
 	}
 
 	// 非 proxy 模式：claude 直读 profile settings.json，$keychain: 占位对它无意义，
-	// 写入前解析为真值（Mode P→B 往返可用性的必要环节；失败降级保留占位并告警）。
+	// 写入前解析为真值。读取失败时保留旧运行配置。
 	env, warns := resolvePlaceholders(env)
-	warnings = append(warnings, warns...)
+	if len(warns) > 0 {
+		return "", nil, errors.New(strings.Join(warns, ", "))
+	}
 
 	switch mode {
 	case prefs.ModeFull:
