@@ -2,7 +2,9 @@
 # {{.Comment}}
 ccs() {
   if [ "$#" -gt 0 ] && [ "$1" = "use" ]; then
-    eval "$("{{.BinaryPath}}" use "${@:2}")"
+    local ccs_changes
+    ccs_changes="$("{{.BinaryPath}}" use "${@:2}")" || return $?
+    eval "$ccs_changes"
   else
     "{{.BinaryPath}}" "$@"
   fi

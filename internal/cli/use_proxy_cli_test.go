@@ -26,6 +26,7 @@ func stubEnsure(t *testing.T, addr string, err error) *int {
 }
 
 func TestUse_ProxyMode_EmissionAndProfile(t *testing.T) {
+	t.Setenv(config.TerminalIDVar, "")
 	setTempCfg(t)
 	writeProviders(t)
 	calls := stubEnsure(t, "127.0.0.1:48270", nil)
@@ -37,14 +38,13 @@ func TestUse_ProxyMode_EmissionAndProfile(t *testing.T) {
 	if *calls != 1 {
 		t.Errorf("应恰好 ensure 一次，got %d", *calls)
 	}
-	// 发射契约（contracts/cli.md §3）：TID 守卫 → 引用式 AUTH_TOKEN → CONFIG_DIR → ACTIVE → 路由同步。
+	// 发射契约（contracts/cli.md §3）：TID 守卫 → 引用式 AUTH_TOKEN → CONFIG_DIR → ACTIVE。路由已由 use 提交。
 	for _, want := range []string{
 		"if [ -z \"${CC_SELECT_TID:-}\" ]; then",
 		"export CC_SELECT_TID='ccs-",
 		"export ANTHROPIC_AUTH_TOKEN=\"$CC_SELECT_TID\"",
 		"export CLAUDE_CONFIG_DIR=",
 		"export CC_SELECT_ACTIVE='glm'",
-		"route switch glm >/dev/null 2>&1 || true",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("发射缺少 %q:\n%s", want, out)
@@ -58,9 +58,9 @@ func TestUse_ProxyMode_EmissionAndProfile(t *testing.T) {
 	if len(env) != 1 || env["ANTHROPIC_BASE_URL"] != "http://127.0.0.1:48270" {
 		t.Errorf("profile env 应仅含代理 BASE_URL: %+v", env)
 	}
-	// 路由表：二进制不直接写——由 eval 上下文里的同步命令按 shell 真实 TID 写。
-	if entries, _ := routes.List(); len(entries) != 0 {
-		t.Errorf("use 二进制不应写路由表（eval 同步命令负责）: %+v", entries)
+	entries, err := routes.List()
+	if err != nil || len(entries) != 1 || entries[0].Provider != "glm" || !strings.Contains(out, entries[0].TID) {
+		t.Fatalf("route should match emitted TID: %v %v", entries, err)
 	}
 }
 
@@ -149,5 +149,28 @@ func TestUse_ProxyThenSettingsOnly_RestoresProviderEnv(t *testing.T) {
 	}
 	if env["ANTHROPIC_BASE_URL"] != "https://glm.api" || env["ANTHROPIC_AUTH_TOKEN"] != "sk-real" {
 		t.Errorf("切回 Mode B 应恢复 provider env，而非残留代理 BASE_URL: %+v", env)
+	}
+}
+
+func TestUseProxyCommitsRouteBeforeShell(t *testing.T) {
+	setTempCfg(t)
+	writeProviders(t)
+	stubEnsure(t, "127.0.0.1:48270", nil)
+	tid, _ := routes.NewTID()
+	t.Setenv(config.TerminalIDVar, tid)
+	out, _, err := execRoot(t, "", "use", "glm", "--mode", "proxy", "--shell", "zsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, ok := routes.Get(tid); !ok || e.Provider != "glm" || strings.Contains(out, "route switch") {
+		t.Fatalf("route not committed before shell: %+v %q", e, out)
+	}
+	p, _ := routes.Path()
+	if err := os.WriteFile(p, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = execRoot(t, "", "use", "minimax", "--mode", "proxy", "--shell", "powershell")
+	if err == nil || out != "" {
+		t.Fatalf("route failure emitted changes: %v %q", err, out)
 	}
 }

@@ -50,7 +50,7 @@ func runUse(cmd *cobra.Command, args []string) error {
 	mode := prefs.ResolveMode(prefs.Mode(useModeFlag), target.IsolationMode, a.Prefs.IsolationMode)
 
 	// Mode P（proxy，specs/001）：第三方目标走专属分支（ensure daemon + SyncProxy +
-	// 含路由同步语句的发射）。官方目标不参与 Mode P（研究 D2），落到下方既有路径。
+	// 提交路由后发射）。官方目标不参与 Mode P（研究 D2），落到下方既有路径。
 	if mode == prefs.ModeProxy && target.ID != config.OfficialProviderID {
 		return runUseProxy(cmd, target)
 	}
@@ -109,28 +109,13 @@ func runUse(cmd *cobra.Command, args []string) error {
 
 // runUseProxy 是 Mode P 的 use 分支（specs/001 contracts/cli.md §3）。
 //
-// 发射关键点：路由同步语句（OpExec）在 eval 上下文里按 shell 的**真实** TID
-// 执行 route switch——二进制无法得知 shell 里既有的 TID，守卫只负责首建；
-// 因此本函数自身不写路由表（同步语句是唯一真值来源）。
+// Shell 导出的 TID 由进程继承。先提交路由，再允许 wrapper 更新环境。
 func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 	// 先确保 daemon 在位（失败即中止并给恢复指引，FR-011）——profile 的
 	// BASE_URL 要固化它的 addr，必须先拿到。
 	addr, err := ensureRouterFn()
 	if err != nil {
 		return fmt.Errorf(i18n.T("cli.use.ensureRouterFailed"), err)
-	}
-
-	if _, warnings, serr := profile.SyncProxy(target.ID, "http://"+addr); serr != nil {
-		return serr
-	} else {
-		for _, w := range warnings {
-			fmt.Fprintf(cmd.ErrOrStderr(), i18n.T("cli.use.warningPrefix")+"%s\n", w)
-		}
-	}
-
-	tid, err := routes.NewTID()
-	if err != nil {
-		return err
 	}
 
 	s := shell.Shell(useShellFlag)
@@ -142,8 +127,28 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 		return err
 	}
 
+	tid := os.Getenv(config.TerminalIDVar)
+	if tid == "" {
+		tid, err = routes.NewTID()
+		if err != nil {
+			return err
+		}
+	} else if !routes.ValidateTID(tid) {
+		return fmt.Errorf(i18n.T("cli.route.badTID"), tid)
+	}
+
+	if _, warnings, serr := profile.SyncProxy(target.ID, "http://"+addr); serr != nil {
+		return serr
+	} else {
+		for _, w := range warnings {
+			fmt.Fprintf(cmd.ErrOrStderr(), i18n.T("cli.use.warningPrefix")+"%s\n", w)
+		}
+	}
+
+	if err := routes.Set(tid, target.ID); err != nil {
+		return err
+	}
 	changes := switcher.PlanProxy(target, tid)
-	changes = append(changes, shell.Change{Op: shell.OpExec, Value: execName() + " route switch " + target.ID})
 	out := emitter.Emit(changes)
 
 	fmt.Fprint(cmd.OutOrStdout(), out)
@@ -155,13 +160,4 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 // 官方 provider 始终返回当前语言的翻译。
 func displayName(p config.Provider) string {
 	return p.DisplayName()
-}
-
-// execName 返回 eval 语句中引用自身可执行文件的安全字面量（单引号包裹，
-// 含空格路径安全；评审 #5：不能假设 cc-select 恒在 PATH 上）。
-func execName() string {
-	if p, err := os.Executable(); err == nil && p != "" {
-		return "'" + p + "'"
-	}
-	return "cc-select"
 }
