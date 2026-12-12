@@ -120,20 +120,39 @@ func inspectCLI(p string) (string, string, cliKind) {
 
 // GUI 进程可能尚未继承安装时更新的 PATH，每次操作重新定位 CLI。
 func resolveDesktopCLI() (string, error) {
-	path, _, kind := detectInstalledCLI()
-	if kind == cliOurs && filepath.IsAbs(path) {
-		return path, nil
+	p, _, kind := desktopCLI()
+	if kind == cliOurs {
+		return p, nil
+	}
+	return "", errors.New(i18n.T("desktop.cliRequired"))
+}
+
+func desktopCLI() (string, string, cliKind) {
+	if p, v, kind := detectInstalledCLI(); kind != cliNone && filepath.IsAbs(p) {
+		return p, v, kind
 	}
 	for _, dir := range defaultInstallDirs() {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
 		candidate := filepath.Join(dir, cliFileName())
-		if _, _, kind := inspectCLI(candidate); kind == cliOurs {
-			return candidate, nil
+		if _, v, kind := inspectInstalledFile(candidate); kind == cliOurs {
+			return candidate, v, kind
 		}
 	}
-	return "", errors.New(i18n.T("desktop.cliRequired"))
+	return "", "", cliNone
+}
+
+// PATH 之外仅探测安装目标目录中的常规文件，保留同名软链接的覆盖确认。
+func inspectInstalledFile(candidate string) (string, string, cliKind) {
+	fi, err := os.Lstat(candidate)
+	if os.IsNotExist(err) {
+		return "", "", cliNone
+	}
+	if err != nil || !fi.Mode().IsRegular() {
+		return candidate, "", cliExternal
+	}
+	return inspectCLI(candidate)
 }
 
 // installEmbeddedCLI 把内置 CLI 安装到 PATH。返回 (结果, 冲突, 错误)：
@@ -148,9 +167,7 @@ func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, e
 	for i, dir := range targets {
 		dest := filepath.Join(dir, cliFileName())
 		if kind == cliNone {
-			if _, err := os.Lstat(dest); err == nil {
-				_, ver, kind = inspectCLI(dest)
-			}
+			_, ver, kind = inspectInstalledFile(dest)
 		}
 		if kind == cliExternal && !opts.ConfirmOverwrite {
 			return installResult{}, &installConflict{Kind: conflictExternal, Path: dest, Version: "unknown",
@@ -175,7 +192,7 @@ func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, e
 type pathCliDetector struct{}
 
 func (pathCliDetector) Detect() (string, string, bool) {
-	p, v, kind := detectInstalledCLI()
+	p, v, kind := desktopCLI()
 	switch kind {
 	case cliNone:
 		return "", "", false

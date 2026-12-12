@@ -250,3 +250,35 @@ func TestCliInstall_MissingNestedDirAndUnlistedExternal(t *testing.T) {
 		t.Fatalf("conflict=%+v err=%v contents=%s", conflict, err, got)
 	}
 }
+
+func TestDesktopInstalledOutsideCurrentPATH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fake CLI fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("CC_SELECT_INSTALL_DIR", dir)
+	withLookPath(t, t.TempDir())
+	dest := writeFakeCLI(t, dir, "0.1.4")
+	p, v, found := (pathCliDetector{}).Detect()
+	if !found || p != dest || v != "0.1.4" {
+		t.Errorf("path=%q version=%q found=%v", p, v, found)
+	}
+}
+
+func TestDesktopRejectsUntrustedFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fake CLI fixture")
+	}
+	dir := t.TempDir()
+	withLookPath(t, t.TempDir())
+	t.Setenv("CC_SELECT_INSTALL_DIR", dir)
+	if err := os.Symlink(writeFakeCLI(t, t.TempDir(), "0.1.4"), filepath.Join(dir, "cc-select")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := resolveDesktopCLI(); err == nil {
+		t.Errorf("unexpected link: %s", p)
+	}
+	if _, _, found := (pathCliDetector{}).Detect(); found {
+		t.Fatal("unexpected link")
+	}
+}
