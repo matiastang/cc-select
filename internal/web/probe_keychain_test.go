@@ -62,3 +62,17 @@ func TestProbeSavedCredential(t *testing.T) {
 		t.Error("keychain failure must block probe")
 	}
 }
+
+func TestProbeDoesNotRedirectCredentials(t *testing.T) {
+	var calls atomic.Int32
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
+	defer receiver.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, receiver.URL, 307) }))
+	defer origin.Close()
+	body := `{"env":{"ANTHROPIC_API_KEY":"fake-secret","ANTHROPIC_MODEL":"m","ANTHROPIC_BASE_URL":"` + origin.URL + `"}}`
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/providers/probe", strings.NewReader(body)))
+	if calls.Load() != 0 {
+		t.Fatal("contacted redirect target")
+	}
+}

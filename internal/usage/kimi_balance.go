@@ -14,8 +14,8 @@ import (
 
 const (
 	maxUsageBody = 128 << 10
-	usageTimeout = 10 * time.Second
-	balancePath  = "/v1/users/me/balance"
+
+	balancePath = "/v1/users/me/balance"
 )
 
 // kimiBalance 适配 Kimi 开放平台余额端点（research §2.3）：GET {base}/v1/users/me/balance，
@@ -44,7 +44,7 @@ func (kimiBalance) Query(ctx context.Context, env map[string]string, opts *probe
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	resp, err := httpClientOf(opts, probeTimeoutOf(opts)).Do(req)
+	resp, err := probe.NewClient(opts).Do(req)
 	if err != nil {
 		return nil, sanitizeErr(err, token)
 	}
@@ -77,18 +77,4 @@ func (kimiBalance) Query(ctx context.Context, env map[string]string, opts *probe
 			{Type: WindowBalance, Used: f64(used), Limit: f64(payload.Balance)},
 		},
 	}, nil
-}
-
-func probeTimeoutOf(opts *probe.Options) time.Duration {
-	if opts != nil && opts.Timeout > 0 {
-		return opts.Timeout
-	}
-	return usageTimeout
-}
-
-func httpClientOf(opts *probe.Options, timeout time.Duration) *http.Client {
-	if opts != nil && opts.Client != nil {
-		return opts.Client
-	}
-	return &http.Client{Timeout: timeout}
 }
