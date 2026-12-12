@@ -48,6 +48,9 @@ func runUse(cmd *cobra.Command, args []string) error {
 
 	// 解析最终隔离模式：一次性 --mode > provider 覆盖 > 全局 > 默认(Mode B)。
 	mode := prefs.ResolveMode(prefs.Mode(useModeFlag), target.IsolationMode, a.Prefs.IsolationMode)
+	if !mode.Valid() {
+		return fmt.Errorf(i18n.T("cli.mode.invalid"), mode)
+	}
 
 	// Mode P（proxy，specs/001）：第三方目标走专属分支（ensure daemon + SyncProxy +
 	// 提交路由后发射）。官方目标不参与 Mode P（研究 D2），落到下方既有路径。

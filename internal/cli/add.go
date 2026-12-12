@@ -113,7 +113,7 @@ func registerProviderFlags(c *cobra.Command, fl *addFlags) {
 
 // normalizeProviderMode 把 --mode 的输入归一化为可存储的 per-provider 模式值。
 //   - "" / "default" / "inherit" → ""（继承全局，即不设覆盖）；
-//   - "settings-only" / "full" → 原样；
+//   - "settings-only" / "full" / "proxy" → 原样；
 //   - 其他 → 报错。
 //
 // 注意：edit 命令的「未传 --mode = 保持旧值」语义由 edit 自行处理，不在此函数。
@@ -121,7 +121,7 @@ func normalizeProviderMode(raw string) (prefs.Mode, error) {
 	switch raw {
 	case "", "default", "inherit":
 		return "", nil
-	case string(prefs.ModeSettingsOnly), string(prefs.ModeFull):
+	case string(prefs.ModeSettingsOnly), string(prefs.ModeFull), string(prefs.ModeProxy):
 		return prefs.Mode(raw), nil
 	default:
 		return "", fmt.Errorf(i18n.T("cli.add.modeInvalid"), raw)

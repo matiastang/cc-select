@@ -660,3 +660,28 @@ func TestListProviders_ChineseOutput(t *testing.T) {
 		t.Errorf("中文环境下应显示未激活提示:\n%s", out)
 	}
 }
+
+func TestUseRejectsBadModeBeforeSync(t *testing.T) {
+	setTempCfg(t)
+	writeProviders(t)
+	raw := []byte("{\"env\":{\"TEST\":\"value\"},\"permissions\":{}}\n")
+	if _, err := profile.EnsureRaw("glm", raw); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err := execRoot(t, "", "use", "glm", "--mode", "fulll", "--shell", "zsh")
+	after, _ := profile.ReadRaw("glm")
+	if err == nil || out != "" || !bytes.Equal(after, raw) {
+		t.Fatalf("invalid mode changed settings or emitted output: %q %v %s", out, err, after)
+	}
+}
+
+func TestProviderModeAcceptsProxy(t *testing.T) {
+	setTempCfg(t)
+	if _, _, err := execRoot(t, "", "add", "glm", "--preset", "deepseek", "--api-key", "fake", "--mode", "proxy"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg.Providers["glm"].IsolationMode != prefs.ModeProxy {
+		t.Fatalf("proxy not saved: %v", err)
+	}
+}
