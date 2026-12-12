@@ -4,7 +4,6 @@
   "findings": {
     "golangci": [
       { "file": "internal/cli/add.go", "line": 211, "rule": "cyclop", "message": "calculated cyclomatic complexity for function readProviderInput" },
-      { "file": "desktop/cliinstall.go", "line": 113, "rule": "cyclop", "message": "calculated cyclomatic complexity for function installEmbeddedCLI" },
       { "file": "internal/presets/validate.go", "line": 44, "rule": "cyclop", "message": "calculated cyclomatic complexity for function Validate" },
       { "file": "internal/shell/powershell.go", "line": 1, "rule": "dupl", "message": "" },
       { "file": "internal/shell/zsh.go", "line": 1, "rule": "dupl", "message": "" },

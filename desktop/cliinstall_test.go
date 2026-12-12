@@ -213,3 +213,16 @@ func TestCliInstall_PermissionDeniedAllDirs(t *testing.T) {
 		t.Fatalf("permission 冲突必须带平台指引 hint")
 	}
 }
+
+func TestParseOurVersionFormats(t *testing.T) {
+	for input, want := range map[string]string{
+		"cc-select 0.1.4": "0.1.4", "cc-select v0.1.4": "0.1.4", "cc-select dev": "dev",
+		"cc-select v0.1.4-3-gabcd123-dirty": "0.1.4-3-gabcd123-dirty",
+		"cc-select 914ef96":                 "914ef96", "cc-select version": "", "cc-select v": "", "external v1.0.0": "",
+	} {
+		got, ok := parseOurVersion(input)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q: got %q, %t", input, got, ok)
+		}
+	}
+}

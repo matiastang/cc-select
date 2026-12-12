@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 //   - 已装外部/无法识别二进制  → external-binary 冲突（409）；confirmOverwrite 后 overwritten
 //   - 目标目录全部无权限       → permission 冲突（409）；unix 依序回落（/usr/local/bin → ~/.bin）
 //
-// 版本识别格式：`cc-select v<version>`（internal/cli 的 --version 输出）。
+// 版本识别格式：`cc-select <version>`（internal/cli 的 --version 输出）。
 // 本文件消息暂用英文直串（与 web 层 writeError 兜底一致），i18n 键化记为后续增强。
 
 const (
@@ -70,13 +71,15 @@ func cliFileName() string {
 	return "cc-select"
 }
 
-// parseOurVersion 识别 `cc-select v<version>` 输出；非本工具格式返回 false。
+// CLI 发布版是裸版本号，git describe 构建可能带 v 前缀或仅有短哈希。
+var versionLine = regexp.MustCompile(`^cc-select v?(dev|[0-9a-f]{7,40}(-dirty)?|[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?)$`)
+
 func parseOurVersion(out string) (string, bool) {
-	const prefix = "cc-select v"
-	if strings.HasPrefix(out, prefix) {
-		return strings.TrimPrefix(out, prefix), true
+	m := versionLine.FindStringSubmatch(out)
+	if m == nil {
+		return "", false
 	}
-	return "", false
+	return m[1], true
 }
 
 // probeCliVersion 执行 <bin> --version 并返回首行去换行输出。
@@ -172,26 +175,8 @@ func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, e
 			return installResult{}, nil, fmt.Errorf("replace %s: %w", dest, err)
 		}
 
-		res := installResult{InstalledPath: dest, InstalledVersion: opts.EmbeddedVersion}
-		switch {
-		case kind == cliNone:
-			res.Action = "installed"
-			if fellBack {
-				res.Hint = fmt.Sprintf("installed to %s; add it to your PATH", dir)
-			}
-		case kind == cliOurs && ver == opts.EmbeddedVersion:
-			res.Action = "reinstalled"
-		case kind == cliOurs:
-			res.Action = "upgraded"
-		default: // cliExternal + confirmed
-			res.Action = "overwritten"
-		}
-		// 二进制已就位是既成事实；PATH 注册（Windows）失败降级为提示而非 500——
-		// 避免状态与事实相反（评审 MED-2：重试仍在同一步失败）。
-		if err := afterInstall(dir); err != nil {
-			res.Hint = fmt.Sprintf("installed to %s, but PATH registration failed: %v", dir, err)
-		}
-		return res, nil, nil
+		return describeInstall(dest, opts.EmbeddedVersion, kind, ver, fellBack), nil, nil
+
 	}
 	// targets 为空的理论兜底（调用方保证非空）。
 	return installResult{}, &installConflict{Kind: conflictPermission, Hint: permissionHint("")}, nil
@@ -218,4 +203,28 @@ func permissionHint(dir string) string {
 		return "cannot write to " + dir + "; check directory permissions"
 	}
 	return fmt.Sprintf("no writable install directory (tried %s); fix permissions or set CC_SELECT_INSTALL_DIR", dir)
+}
+
+func describeInstall(dest, embedded string, kind cliKind, ver string, fellBack bool) installResult {
+	dir := filepath.Dir(dest)
+	res := installResult{InstalledPath: dest, InstalledVersion: embedded}
+	switch {
+	case kind == cliNone:
+		res.Action = "installed"
+		if fellBack {
+			res.Hint = fmt.Sprintf("installed to %s; add it to your PATH", dir)
+		}
+	case kind == cliOurs && ver == strings.TrimPrefix(embedded, "v"):
+		res.Action = "reinstalled"
+	case kind == cliOurs:
+		res.Action = "upgraded"
+	default: // cliExternal + confirmed
+		res.Action = "overwritten"
+	}
+	// 二进制已就位是既成事实；PATH 注册（Windows）失败降级为提示而非 500——
+	// 避免状态与事实相反（评审 MED-2：重试仍在同一步失败）。
+	if err := afterInstall(dir); err != nil {
+		res.Hint = fmt.Sprintf("installed to %s, but PATH registration failed: %v", dir, err)
+	}
+	return res
 }
