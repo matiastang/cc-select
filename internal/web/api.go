@@ -723,7 +723,12 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		in.Name = id
 	}
 
-	data, err := resolveProviderSettings(in.Preset, in.APIKey, in.Overrides, in.APIFormat, in.AuthField, in.Settings)
+	// 新编辑器提交完整设置快照，同时保留 preset 元数据。旧调用方仍可只传模板覆盖。
+	template := in.Preset
+	if len(in.Settings) > 0 {
+		template = ""
+	}
+	data, err := resolveProviderSettings(template, in.APIKey, in.Overrides, in.APIFormat, in.AuthField, in.Settings)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

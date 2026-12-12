@@ -417,4 +417,48 @@ describe("JsonForm", () => {
     expect(body.preset).toBe("deepseek");
     expect(body.apiKey).toBe("sk-wizard");
   });
+
+  it("编辑预设时只填充已存配置，切换语言和保存不得重置表单", async () => {
+    const saved = {
+      ANTHROPIC_BASE_URL: "https://saved.invalid",
+      ANTHROPIC_MODEL: "saved-model",
+      ANTHROPIC_AUTH_TOKEN: "fake",
+      EXTRA: "keep",
+    };
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      fetchCalls.push({ url, init });
+      if (url.includes("/presets/deepseek")) return res(PRESET_DETAIL);
+      if (url.includes("/presets")) return res(PRESET_LIST);
+      return res({ id: "glm", name: "saved", preset: "deepseek", settings: { env: saved } });
+    });
+    renderWithI18n(<JsonForm mode="edit" id="glm" onCancel={vi.fn()} onSaved={vi.fn()} />);
+    const name = await screen.findByTestId("provider-name-input");
+    await waitFor(() => expect(name).toHaveValue("saved"));
+    await userEvent.type(name, "-draft");
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(name).toHaveValue("saved-draft");
+    await userEvent.click(screen.getByTestId("provider-save-button"));
+    const put = fetchCalls.find((c) => c.init?.method === "PUT");
+    const body = JSON.parse(put!.init!.body as string);
+    expect(body.settings.env).toEqual(saved);
+    expect(body.preset).toBe("deepseek");
+    expect(fetchCalls.filter((c) => c.url.includes("/presets/deepseek"))).toHaveLength(1);
+  });
+
+  it("主动切到其他供应商时不能带入旧密钥", async () => {
+    renderWithI18n(
+      <JsonForm mode="create" initialPresetId="deepseek" onCancel={vi.fn()} onSaved={vi.fn()} />,
+    );
+    const address = await screen.findByTestId("env-field-ANTHROPIC_BASE_URL");
+    await waitFor(() => expect(address).toHaveValue(PRESET_DETAIL.envTemplate.ANTHROPIC_BASE_URL));
+    const key = screen.getByTestId("provider-api-key-input");
+    await userEvent.type(key, "fake");
+    fireEvent.change(screen.getByTestId("preset-select"), { target: { value: "zhipu-glm" } });
+    await waitFor(() =>
+      expect(address).toHaveValue(PRESET_DETAIL_GLM.envTemplate.ANTHROPIC_BASE_URL),
+    );
+    expect(screen.getByTestId("provider-api-key-input")).toHaveValue("");
+  });
 });
