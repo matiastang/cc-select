@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -101,6 +102,10 @@ func detectInstalledCLI() (path, version string, kind cliKind) {
 	if err != nil {
 		return "", "", cliNone
 	}
+	return inspectCLI(p)
+}
+
+func inspectCLI(p string) (string, string, cliKind) {
 	out, err := probeCliVersion(p)
 	if err != nil {
 		return p, "", cliExternal
@@ -116,69 +121,32 @@ func detectInstalledCLI() (path, version string, kind cliKind) {
 func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, error) {
 	path, ver, kind := detectInstalledCLI()
 
-	if kind == cliExternal && !opts.ConfirmOverwrite {
-		return installResult{}, &installConflict{
-			Kind:    conflictExternal,
-			Path:    path,
-			Version: "unknown",
-			Hint:    fmt.Sprintf("%s is not managed by CC Select; overwrite it explicitly to proceed", path),
-		}, nil
-	}
-
-	// 已安装（本工具）→ 原地升级/重装；未安装 → 依序找首个可写候选目录。
-	var targets []string
+	targets := opts.TargetDirs
 	if kind != cliNone {
 		targets = []string{filepath.Dir(path)}
-	} else {
-		targets = opts.TargetDirs
 	}
-
-	fellBack := false
 	for i, dir := range targets {
 		dest := filepath.Join(dir, cliFileName())
-		// 先写同目录临时文件再原子 rename：避免对「正在运行的旧 CLI」原位截断
-		//（Linux ETXTBSY）；rename 对 unix 运行中二进制安全（持有旧 inode）。
-		tmp := dest + ".cc-select-incoming"
-		if err := opts.ExtractEmbedded(tmp); err != nil {
-			_ = os.Remove(tmp)
-			if os.IsPermission(err) {
-				if i == len(targets)-1 {
-					return installResult{}, &installConflict{
-						Kind: conflictPermission,
-						Path: dir,
-						Hint: permissionHint(dir),
-					}, nil
-				}
-				fellBack = true
-				continue
+		if kind == cliNone {
+			if _, err := os.Lstat(dest); err == nil {
+				_, ver, kind = inspectCLI(dest)
 			}
-			return installResult{}, nil, fmt.Errorf("write %s: %w", tmp, err)
 		}
-		if err := os.Chmod(tmp, 0o755); err != nil {
-			_ = os.Remove(tmp)
-			return installResult{}, nil, fmt.Errorf("chmod %s: %w", tmp, err)
+		if kind == cliExternal && !opts.ConfirmOverwrite {
+			return installResult{}, &installConflict{Kind: conflictExternal, Path: dest, Version: "unknown",
+				Hint: fmt.Sprintf("%s is not managed by CC Select; overwrite it explicitly to proceed", dest)}, nil
 		}
-		if err := os.Rename(tmp, dest); err != nil {
-			_ = os.Remove(tmp)
-			if os.IsPermission(err) {
-				if i == len(targets)-1 {
-					return installResult{}, &installConflict{
-						Kind: conflictPermission,
-						Path: dir,
-						Hint: permissionHint(dir),
-					}, nil
-				}
-				fellBack = true
-				continue
+		if err := stageCLI(dest, opts.ExtractEmbedded); err != nil {
+			if !errors.Is(err, os.ErrPermission) {
+				return installResult{}, nil, fmt.Errorf("install %s: %w", dest, err)
 			}
-			// Windows 上目标正在运行会共享冲突——如实透传（用户重试或先停用）。
-			return installResult{}, nil, fmt.Errorf("replace %s: %w", dest, err)
+			if kind != cliNone || i == len(targets)-1 {
+				return installResult{}, &installConflict{Kind: conflictPermission, Path: dir, Hint: permissionHint(dir)}, nil
+			}
+			continue
 		}
-
-		return describeInstall(dest, opts.EmbeddedVersion, kind, ver, fellBack), nil, nil
-
+		return describeInstall(dest, opts.EmbeddedVersion, kind, ver, i > 0), nil, nil
 	}
-	// targets 为空的理论兜底（调用方保证非空）。
 	return installResult{}, &installConflict{Kind: conflictPermission, Hint: permissionHint("")}, nil
 }
 
@@ -227,4 +195,28 @@ func describeInstall(dest, embedded string, kind cliKind, ver string, fellBack b
 		res.Hint = fmt.Sprintf("installed to %s, but PATH registration failed: %v", dir, err)
 	}
 	return res
+}
+
+// 首装可能没有目标目录。临时文件与目标位于同一目录，避免覆盖旧文件或并发共用同一路径。
+func stageCLI(dest string, extract func(string) error) error {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".cc-select-incoming-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := extract(tmp); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0755); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dest)
 }

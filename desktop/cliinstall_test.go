@@ -226,3 +226,27 @@ func TestParseOurVersionFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestCliInstall_MissingNestedDirAndUnlistedExternal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fixture avoids updating registry")
+	}
+	withLookPath(t, t.TempDir())
+	dir := filepath.Join(t.TempDir(), "Programs", "cc-select")
+	opts := installOptions{TargetDirs: []string{dir}, EmbeddedVersion: "0.1.4", ExtractEmbedded: embedScript("0.1.4")}
+	if res, conflict, err := installEmbeddedCLI(opts); err != nil || conflict != nil || res.Action != "installed" {
+		t.Errorf("new dir: %+v %+v %v", res, conflict, err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, cliFileName())
+	if err := os.WriteFile(path, []byte("external"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	_, conflict, err := installEmbeddedCLI(opts)
+	got, _ := os.ReadFile(path)
+	if err != nil || conflict == nil || conflict.Kind != conflictExternal || string(got) != "external" {
+		t.Fatalf("conflict=%+v err=%v contents=%s", conflict, err, got)
+	}
+}
