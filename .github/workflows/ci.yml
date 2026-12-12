@@ -56,9 +56,11 @@ jobs:
         with:
           go-version: "1.26"
 
-      # 范围说明：desktop（Wails）需要 CGO + 各平台 webkit 系统依赖，属发布流水线
-      # （release 工作流三平台 matrix，specs/003 contracts/release-assets.md）与本地
-      # `make integration`（目标内已置 CGO=1）的职责；PR CI 覆盖 CLI + internal 包。
+      # Wails desktop 需要原生 SDK 和 CGO，在 macOS 单独执行竞态检查。
+      - name: Desktop race tests
+        if: runner.os == 'macOS'
+        run: go test -race -count=1 ./desktop
+
       - name: Build
         env:
           CGO_ENABLED: 0
