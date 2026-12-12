@@ -40,7 +40,7 @@ func NewForward(resolver EnvResolver) http.Handler {
 			return
 		}
 
-		rawEnv, err := providerEnvFor(entry.Provider)
+		rawEnv, err := entry.env()
 		if err != nil {
 			gatewayError(w, fmt.Sprintf("route points to provider %q which no longer exists; re-run `ccs use` or `cc-select route switch`", entry.Provider))
 			return

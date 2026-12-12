@@ -267,3 +267,32 @@ func TestForward_LegacyProviderEnvFallsBackToProfile(t *testing.T) {
 		t.Errorf("应使用 profile 里的真值 token: got %q", rec.authz[0])
 	}
 }
+
+func TestForwardSharesProviderSnapshotWithModelRewrite(t *testing.T) {
+	first := &upstreamRecorder{respStatus: 200}
+	second := &upstreamRecorder{respStatus: 200}
+	newUpstream(t, first)
+	newUpstream(t, second)
+	provider := func(url, model string) string {
+		return `{"providers":{"glm":{"id":"glm","env":{"ANTHROPIC_BASE_URL":"` + url + `","ANTHROPIC_MODEL":"` + model + `"}}}}`
+	}
+	setTempProviders(t, provider(first.URL, "first-model"))
+	forward := NewForward(nil)
+	handler := ModelRewrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 模拟请求进行中另一进程修改配置。只允许后续请求看到新地址和新模型。
+		if err := os.WriteFile(os.Getenv("CC_SELECT_CONFIG"), []byte(provider(second.URL, "second-model")), 0600); err != nil {
+			t.Fatal(err)
+		}
+		forward.ServeHTTP(w, r)
+	}))
+	for range 2 {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, rewriteReq(t, `{"model":"alias"}`, "application/json"))
+		if w.Code != http.StatusOK {
+			t.Fatalf("unexpected status %d", w.Code)
+		}
+	}
+	if len(first.bodies) != 1 || len(second.bodies) != 1 || first.bodies[0] != `{"model":"first-model"}` || second.bodies[0] != `{"model":"second-model"}` {
+		t.Fatalf("inconsistent request snapshots: first=%v second=%v", first.bodies, second.bodies)
+	}
+}

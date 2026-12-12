@@ -68,7 +68,7 @@ func ModelRewrite(next http.Handler) http.Handler {
 			return
 		}
 
-		target, rewrite := resolveTargetModel(entry.Provider, reqModel)
+		target, rewrite := resolveTargetModel(entry, reqModel)
 		if !rewrite {
 			passBody(w, r, next, body)
 			return
@@ -103,8 +103,8 @@ func passBody(w http.ResponseWriter, r *http.Request, next http.Handler, body []
 //
 // 清单精确匹配优先于子串分类：provider id 恰含 "sonnet" 之类子串时不得误判。
 // 槽位数据经 config.ModelPlanFromEnv 派生——与 /model 注入清单严格同源。
-func resolveTargetModel(providerID, reqModel string) (string, bool) {
-	env, err := providerEnvFor(providerID)
+func resolveTargetModel(entry requestRoute, reqModel string) (string, bool) {
+	env, err := entry.env()
 	if err != nil {
 		return "", false
 	}
