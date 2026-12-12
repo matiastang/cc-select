@@ -33,16 +33,26 @@ func ModelRewrite(next http.Handler) http.Handler {
 
 		// 体积上限（评审 #7）：超限的巨型 body 原样透传不改写（防内存放大）。
 		const maxRewriteBody = 32 << 20 // 32 MiB——远大于正常 Messages 请求
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxRewriteBody+1))
-		_ = r.Body.Close()
-		if err != nil {
+		if r.ContentLength > maxRewriteBody {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if len(body) > maxRewriteBody {
-			passBody(w, r, next, body)
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxRewriteBody+1))
+		if err != nil {
+			_ = r.Body.Close()
+			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
+		if len(body) > maxRewriteBody {
+			// 未知长度流只预读了前缀，拼接未消费的尾部并保留原流的 Close。
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
+			next.ServeHTTP(w, r)
+			return
+		}
+		_ = r.Body.Close()
 
 		// 解析失败（含非 object JSON）→ 原样透传。
 		var obj map[string]any
