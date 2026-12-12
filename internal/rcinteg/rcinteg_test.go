@@ -15,7 +15,7 @@ import (
 // ---- composeManaged（纯函数）----
 
 func TestComposeManaged_NoMarker_AppendsWithBlankLine(t *testing.T) {
-	got := composeManaged("alias ll='ls -l'\n", "# block\n")
+	got := mustCompose(t, "alias ll='ls -l'\n", "# block\n")
 	want := "alias ll='ls -l'\n\n# block\n"
 	if got != want {
 		t.Errorf("append:\nwant %q\ngot  %q", want, got)
@@ -23,13 +23,13 @@ func TestComposeManaged_NoMarker_AppendsWithBlankLine(t *testing.T) {
 }
 
 func TestComposeManaged_NoMarker_EmptyOriginal(t *testing.T) {
-	if got := composeManaged("", "# block\n"); got != "# block\n" {
+	if got := mustCompose(t, "", "# block\n"); got != "# block\n" {
 		t.Errorf("空原文应只输出块: got %q", got)
 	}
 }
 
 func TestComposeManaged_NoTrailingNewline(t *testing.T) {
-	got := composeManaged("alias x=1", "# block\n")
+	got := mustCompose(t, "alias x=1", "# block\n")
 	if !strings.HasPrefix(got, "alias x=1\n\n") {
 		t.Errorf("应补换行+空行分隔: got %q", got)
 	}
@@ -39,7 +39,7 @@ func TestComposeManaged_HasMarker_ReplacesBlock(t *testing.T) {
 	original := "before\n" + markerBegin + "\nOLD\n" + markerEnd + "\nafter\n"
 	// 真实 snippet 来自 RenderInit，自带 marker 块。
 	snippet := markerBegin + "\nNEW\n" + markerEnd + "\n"
-	got := composeManaged(original, snippet)
+	got := mustCompose(t, original, snippet)
 	if !strings.Contains(got, "before") || !strings.Contains(got, "after") {
 		t.Errorf("应保留块外内容: got %q", got)
 	}
@@ -56,19 +56,43 @@ func TestComposeManaged_HasMarker_ReplacesBlock(t *testing.T) {
 
 func TestComposeManaged_SameSnippet_IsNoop(t *testing.T) {
 	snippet := markerBegin + "\nccs(){}\n" + markerEnd + "\n"
-	if got := composeManaged(snippet, snippet); got != snippet {
+	if got := mustCompose(t, snippet, snippet); got != snippet {
 		t.Errorf("相同 snippet 应原样返回(noop):\nwant %q\ngot  %q", snippet, got)
 	}
 }
 
-func TestComposeManaged_OnlyBeginCorrupt_Recovers(t *testing.T) {
-	original := "before\n" + markerBegin + "\nGARBAGE without end\n"
-	got := composeManaged(original, "# NEW\n")
-	if strings.Contains(got, "GARBAGE") {
-		t.Errorf("损坏的 begin 之后应被丢弃: got %q", got)
+func TestWriteManagedBlock_RefusesIncompleteOrNestedMarkers(t *testing.T) {
+	for _, original := range []string{
+		"before\n" + markerBegin + "\nuser-data\n",
+		"before\n" + markerEnd + "\nuser-data\n",
+		markerBegin + "\n" + markerBegin + "\n" + markerEnd + "\n" + markerEnd + "\n",
+	} {
+		rc := filepath.Join(t.TempDir(), ".zshrc")
+		if err := os.WriteFile(rc, []byte(original), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writeManagedBlock(rc, "# NEW\n"); err == nil {
+			t.Errorf("unmatched markers accepted %q", original)
+		}
+		if got, _ := os.ReadFile(rc); string(got) != original {
+			t.Errorf("original changed to %q", got)
+		}
 	}
-	if !strings.Contains(got, "before") || !strings.Contains(got, "# NEW") {
-		t.Errorf("应保留 begin 之前并接新块: got %q", got)
+}
+
+func TestWriteManagedBlock_RejectsUnusableBackup(t *testing.T) {
+	rc := filepath.Join(t.TempDir(), ".zshrc")
+	if err := os.WriteFile(rc, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(rc+".cc-select.bak", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeManagedBlock(rc, "# NEW\n"); err == nil {
+		t.Error("unusable backup accepted")
+	}
+	if got, _ := os.ReadFile(rc); string(got) != "original" {
+		t.Errorf("lost original: %q", got)
 	}
 }
 
@@ -332,7 +356,7 @@ func TestRenderInit_NormalizesCase(t *testing.T) {
 func TestComposeManaged_RemovesAllButOneBlock(t *testing.T) {
 	blk := func(body string) string { return markerBegin + "\n" + body + "\n" + markerEnd + "\n" }
 	original := "head\n" + blk("A") + "mid\n" + blk("B") + "tail\n"
-	got := composeManaged(original, blk("NEW"))
+	got := mustCompose(t, original, blk("NEW"))
 	if c := strings.Count(got, markerBegin); c != 1 {
 		t.Errorf("应只剩一个块, got %d: %q", c, got)
 	}
@@ -349,7 +373,7 @@ func TestComposeManaged_RemovesAllButOneBlock(t *testing.T) {
 func TestComposeManaged_MidSentenceMarkerSubstringPreserved(t *testing.T) {
 	// 用户注释「句中」含 marker 子串不应被当作块开始（行前缀匹配，避免误删）。
 	original := "# see # >>> cc-select shell integration docs for info\nalias x=1\n"
-	got := composeManaged(original, markerBegin+"\nNEW\n"+markerEnd+"\n")
+	got := mustCompose(t, original, markerBegin+"\nNEW\n"+markerEnd+"\n")
 	if !strings.Contains(got, "alias x=1") || !strings.Contains(got, "docs for info") {
 		t.Errorf("句中子串不应触发块移除/截断: %q", got)
 	}
@@ -684,4 +708,13 @@ func TestWriteManagedBlock_PowerShellBOMAtFirstMarker(t *testing.T) {
 	if action, err := writeManagedBlock(rc, snippet); err != nil || action != ActionNoop {
 		t.Errorf("second install %q %v", action, err)
 	}
+}
+
+func mustCompose(t *testing.T, original, snippet string) string {
+	t.Helper()
+	result, err := composeManaged(original, snippet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
 }

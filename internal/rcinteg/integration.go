@@ -13,6 +13,7 @@ package rcinteg
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -256,7 +257,10 @@ func writeManagedBlock(rcPath, snippet string) (action string, err error) {
 	hadMarker := strings.Contains(original, markerBegin)
 	// BOM 属于文件编码，不参与首行 marker 匹配，比较和写回时仍予保留。
 	content, hasBOM := strings.CutPrefix(original, string(utf8BOM))
-	composed := composeManaged(content, snippet)
+	composed, err := composeManaged(content, snippet)
+	if err != nil {
+		return "", err
+	}
 	if hasBOM {
 		composed = string(utf8BOM) + composed
 	}
@@ -264,15 +268,9 @@ func writeManagedBlock(rcPath, snippet string) (action string, err error) {
 		return ActionNoop, nil
 	}
 
-	// 实际写入前备份原 rc（已存在备份则不覆盖，保留最早的原始态；updated 场景同样保护）。
 	if original != "" {
-		backup := rcPath + ".cc-select.bak"
-		if _, statErr := os.Stat(backup); os.IsNotExist(statErr) {
-			perm := os.FileMode(0o600)
-			if fi, err := os.Stat(rcPath); err == nil {
-				perm = fi.Mode().Perm() // 备份沿用原 rc 权限，避免意外改变权限位
-			}
-			_ = os.WriteFile(backup, []byte(original), perm)
+		if err := backupRC(rcPath, originalBytes); err != nil {
+			return "", err
 		}
 	}
 
@@ -285,39 +283,57 @@ func writeManagedBlock(rcPath, snippet string) (action string, err error) {
 	return ActionAppended, nil
 }
 
-// composeManaged 把 snippet 作为 marker 块合并进 original rc 全文：
-//   - 逐行扫描，删除【所有】既有的 marker 块（begin 行到 end 行，含两端）——
-//     处理多次安装/孤儿块/升级，保证最终只留下一个新的受管块；
-//   - 再在末尾追加新 snippet（前置空行分隔）。
-//
-// 行前缀匹配（仅认真正的 marker 行），避免用户注释里偶然包含 marker 子串时
-// 误判；不会「截断到 EOF」——若只有孤儿 begin 而无 end，其后内容仍会被视作
-// 块内而一并移除（那本就是损坏的受管块），但不会波及 begin 之前的内容。
-// 纯函数，不碰 IO，便于单测。
-func composeManaged(original, snippet string) string {
-	snippet = strings.TrimRight(snippet, "\n") + "\n"
+// 首次备份失败就停止更新。已存在的普通备份仍保留，不跟随意外链接。
+func backupRC(rcPath string, data []byte) error {
+	path := rcPath + ".cc-select.bak"
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if os.IsExist(err) {
+		if fi, statErr := os.Lstat(path); statErr == nil && fi.Mode().IsRegular() {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(path)
+		return errors.Join(werr, cerr)
+	}
+	return nil
+}
 
+// composeManaged 只替换完整且不嵌套的受管块。标记残缺时拒绝猜测用户内容边界。
+func composeManaged(original, snippet string) (string, error) {
+	snippet = strings.TrimRight(snippet, "\n") + "\n"
 	var kept []string
 	inBlock := false
 	for _, ln := range strings.Split(original, "\n") {
-		if inBlock {
-			if strings.HasPrefix(strings.TrimSpace(ln), markerEnd) {
-				inBlock = false
+		line := strings.TrimSpace(ln)
+		switch {
+		case strings.HasPrefix(line, markerBegin):
+			if inBlock {
+				return "", i18n.E("errors.rcinteg.invalidMarkers")
 			}
-			continue // 块内行（含 end 行）一律丢弃
-		}
-		if strings.HasPrefix(strings.TrimSpace(ln), markerBegin) {
 			inBlock = true
-			continue
+		case strings.HasPrefix(line, markerEnd):
+			if !inBlock {
+				return "", i18n.E("errors.rcinteg.invalidMarkers")
+			}
+			inBlock = false
+		case !inBlock:
+			kept = append(kept, ln)
 		}
-		kept = append(kept, ln)
 	}
-
+	if inBlock {
+		return "", i18n.E("errors.rcinteg.invalidMarkers")
+	}
 	base := strings.TrimRight(strings.Join(kept, "\n"), "\n")
 	if base == "" {
-		return snippet
+		return snippet, nil
 	}
-	return base + "\n\n" + snippet
+	return base + "\n\n" + snippet, nil
 }
 
 // atomicWriteRC 以临时文件+rename 原子写回 rc 全文，保留原文件权限。

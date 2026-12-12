@@ -237,6 +237,7 @@
       "unsupported": "不支持的 shell: %q"
     },
     "rcinteg": {
+      "invalidMarkers": "cc-select 集成标记未配对或存在嵌套。请修复启动脚本再安装。",
       "locateExe": "定位 cc-select 可执行文件: %w",
       "unsupportedShell": "%s 暂不支持一键安装，请使用 zsh / bash / PowerShell",
       "homeDir": "无法定位用户目录，请手动添加以下内容",

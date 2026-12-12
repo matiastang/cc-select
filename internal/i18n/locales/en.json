@@ -237,6 +237,7 @@
       "unsupported": "unsupported shell: %q"
     },
     "rcinteg": {
+      "invalidMarkers": "Unmatched or nested cc-select markers. Repair your shell profile before reinstalling.",
       "locateExe": "locate cc-select executable: %w",
       "unsupportedShell": "%s is not supported for one-click install; please use zsh / bash / PowerShell",
       "homeDir": "unable to locate user home directory; please add the following manually",
