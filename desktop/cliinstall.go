@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/cc-select/cc-select/internal/i18n"
 )
 
 // 内置 CLI 安装器（US2，FR-004/FR-005；契约 contracts/desktop-api.md §3.3）。
@@ -114,6 +116,24 @@ func inspectCLI(p string) (string, string, cliKind) {
 		return p, v, cliOurs
 	}
 	return p, "", cliExternal
+}
+
+// GUI 进程可能尚未继承安装时更新的 PATH，每次操作重新定位 CLI。
+func resolveDesktopCLI() (string, error) {
+	path, _, kind := detectInstalledCLI()
+	if kind == cliOurs && filepath.IsAbs(path) {
+		return path, nil
+	}
+	for _, dir := range defaultInstallDirs() {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		candidate := filepath.Join(dir, cliFileName())
+		if _, _, kind := inspectCLI(candidate); kind == cliOurs {
+			return candidate, nil
+		}
+	}
+	return "", errors.New(i18n.T("desktop.cliRequired"))
 }
 
 // installEmbeddedCLI 把内置 CLI 安装到 PATH。返回 (结果, 冲突, 错误)：

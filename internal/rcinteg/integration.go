@@ -94,7 +94,11 @@ func resolveShell(name string) shell.Shell {
 // RenderInit 生成带 marker 的 ccs() 集成代码块。shellName 为空或自然大小写均可。
 // 返回 snippet、实际使用的 shell、错误。CLI init 与 Web 安装共用此函数，杜绝漂移。
 func RenderInit(shellName string) (snippet string, s shell.Shell, err error) {
-	bin, err := os.Executable()
+	return renderInitForCLI(shellName, os.Executable)
+}
+
+func renderInitForCLI(shellName string, resolve func() (string, error)) (snippet string, s shell.Shell, err error) {
+	bin, err := resolve()
 	if err != nil {
 		return "", shell.Unknown, fmt.Errorf(i18n.T("errors.rcinteg.locateExe"), err)
 	}
@@ -172,6 +176,11 @@ func DetectStatus() Status {
 // （"powershell5"→PS5.1，其余/"powershell7"/空→PS7）；zsh/bash 忽略 target。
 // 不支持的 shell（fish 等）返回 manual 结果（无 snippet + 提示），而非 error。
 func Install(shellName, target string) (InstallResult, error) {
+	return InstallWithCLI(shellName, target, os.Executable)
+}
+
+// InstallWithCLI 仅由宿主提供可信路径，禁止读取 HTTP 请求中的二进制路径。
+func InstallWithCLI(shellName, target string, resolve func() (string, error)) (InstallResult, error) {
 	s := resolveShell(shellName)
 	strat, ok := strategyFor(s)
 	if !ok {
@@ -181,7 +190,7 @@ func Install(shellName, target string) (InstallResult, error) {
 			Message: fmt.Sprintf(i18n.T("errors.rcinteg.unsupportedShell"), s),
 		}, nil
 	}
-	snippet, _, err := RenderInit(string(s)) // 已是受支持 shell，RenderInit 不会因 For 报错
+	snippet, _, err := renderInitForCLI(string(s), resolve) // 已是受支持 shell，RenderInit 不会因 For 报错
 	if err != nil {
 		return InstallResult{Shell: string(s)}, err
 	}

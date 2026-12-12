@@ -306,6 +306,7 @@
     "createSymlink": "创建符号链接 %s（需开发者模式/管理员）"
   },
   "desktop": {
+    "cliRequired": "请先在桌面设置中安装 cc-select CLI。",
     "tray": {
       "noProviders": "尚无 provider（打开应用配置）",
       "copyHeader": "复制切换命令",

@@ -306,6 +306,7 @@
     "createSymlink": "create symbolic link %s (requires Developer Mode / admin)"
   },
   "desktop": {
+    "cliRequired": "Install the cc-select CLI in Desktop settings first.",
     "tray": {
       "noProviders": "No providers yet (open app to configure)",
       "copyHeader": "Copy switch command",

@@ -60,7 +60,7 @@ func main() {
 		Description: "cc-select 桌面客户端",
 		Services:    services,
 		Assets: application.AssetOptions{
-			Handler: newBridge(web.Handler(), newUpdateBridge(appVersion, updaterRef), newDesktopAPI(desktopAPIOptions{
+			Handler: newBridge(web.HandlerWithCLI(resolveDesktopCLI), newUpdateBridge(appVersion, updaterRef), newDesktopAPI(desktopAPIOptions{
 				AppVersion:         appVersion,
 				EmbeddedCliVersion: appVersion, // App 与内置 CLI 同源构建（contracts/release-assets.md §5）
 				Cli:                pathCliDetector{},

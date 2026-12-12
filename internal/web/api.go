@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,7 @@ type presetDetailDTO struct {
 
 // apiHandler 持有依赖，处理 /api/v1/* 路由。
 type apiHandler struct {
+	resolveCLI func() (string, error)
 	// presetOpts 是预设源解析的注入点：生产 nil（DefaultOptions：锁定远端地址），
 	// 测试注入 httptest 地址（hermetic，不触网）。
 	presetOpts func() *presets.ResolveOptions
@@ -510,9 +512,13 @@ func (h *apiHandler) handleShellIntegrationInstall(w http.ResponseWriter, r *htt
 		Target string `json:"target"` // PowerShell 变体：powershell7 | powershell5；空=PS7 优先
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in) // shell/target 可选，空=自动检测
-	res, err := rcinteg.Install(in.Shell, in.Target)
+	resolve := h.resolveCLI
+	if resolve == nil {
+		resolve = os.Executable
+	}
+	res, err := rcinteg.InstallWithCLI(in.Shell, in.Target, resolve)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1013,7 +1019,7 @@ func (h *apiHandler) handleRouterEnsure(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	addr, err := ensureRouterFn()
+	addr, err := h.ensureRouter(r.Context())
 	if err != nil {
 		// 503 + 可诊断错误与恢复指引（FR-011）。
 		writeError(w, http.StatusServiceUnavailable, err.Error())
