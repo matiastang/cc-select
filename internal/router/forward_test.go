@@ -82,11 +82,15 @@ func TestForward_InjectsBearerAndStripsPseudoToken(t *testing.T) {
 	entry := routes.Entry{TID: "ccs-11111111111111111111111111111111", Provider: "glm"}
 	req := httptest.NewRequest(http.MethodPost, "http://router.local/v1/messages", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer ccs-11111111111111111111111111111111")
+	req.Header.Set("X-API-Key", "foreign-key")
 	w := httptest.NewRecorder()
 	fwd.ServeHTTP(w, withEntryToReq(req, entry))
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200 got %d: %s", w.Code, w.Body.String())
+	}
+	if rec.apiKeys[0] != "" {
+		t.Error("bearer provider inherited foreign api key")
 	}
 	if rec.authz[0] != "Bearer sk-real" {
 		t.Errorf("上游应收到真 token，got %q", rec.authz[0])
@@ -111,6 +115,8 @@ func TestForward_APIKeyHeader(t *testing.T) {
 
 	fwd := NewForward(nil)
 	req := httptest.NewRequest(http.MethodPost, "http://router.local/v1/messages", nil)
+	req.Header.Set("Authorization", "Bearer foreign-token")
+	req.Header.Set("X-API-Key", "foreign-key")
 	w := httptest.NewRecorder()
 	fwd.ServeHTTP(w, withEntryToReq(req, routes.Entry{Provider: "glm"}))
 
