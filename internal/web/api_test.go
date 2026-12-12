@@ -1206,11 +1206,18 @@ func TestSave_WithKeychainEnabledPlaceholders(t *testing.T) {
 	defer srv.Close()
 	defer os.Unsetenv("CC_SELECT_CONFIG")
 	os.WriteFile(filepath.Join(filepath.Dir(cfgPath), "prefs.json"), []byte(`{"keychainEnabled":true}`), 0o600)
+	// CI 无系统钥匙串：迁移写入与保存期占位解析（SaveProvider → profile build →
+	// resolvePlaceholders → SecretGetter）必须共用同一个 FakeStore。任一环节落到
+	// 真实 keychain，测试就随环境翻转——开发机登录钥匙串恰有同名条目会假通过。
+	fake := secrets.NewFake()
 	origEnv := migrateSecretsEnvFn
 	migrateSecretsEnvFn = func(id string, env map[string]string) (int, []string) {
-		return secrets.MigrateEnv(secrets.NewFake(), id, env)
+		return secrets.MigrateEnv(fake, id, env)
 	}
 	defer func() { migrateSecretsEnvFn = origEnv }()
+	origGetter := profile.SecretGetter
+	profile.SecretGetter = fake.Get
+	defer func() { profile.SecretGetter = origGetter }()
 
 	body := `{"name":"glm","settings":{"env":{"ANTHROPIC_BASE_URL":"https://glm","ANTHROPIC_AUTH_TOKEN":"sk-new"}}}`
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/providers/glm", strings.NewReader(body))
