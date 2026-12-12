@@ -795,6 +795,9 @@ func resolveProviderSettings(presetID, apiKey string, overrides map[string]strin
 			return nil, fmt.Errorf("unknown preset %q", presetID)
 		}
 		// API 格式与认证字段作为覆盖传入（高级选项）。
+		if overrides == nil {
+			overrides = make(map[string]string)
+		}
 		if apiFormat != "" {
 			overrides["_api_format"] = apiFormat
 		}
@@ -980,8 +983,12 @@ func (h *apiHandler) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			q = "168h"
 		}
 		d, err := time.ParseDuration(q)
-		if err != nil || d <= 0 {
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid olderThan: "+err.Error())
+			return
+		}
+		if d <= 0 {
+			writeError(w, http.StatusBadRequest, "olderThan must be positive")
 			return
 		}
 		n, err := routes.Prune(d)
