@@ -152,22 +152,32 @@ func isEmptyReal(path string) bool {
 	return fi.Size() == 0
 }
 
-// pruneNonSettings 删除 profileDir 下除 settings.json 外的所有条目。
-// Mode A（全隔离）用它保证目录只剩 settings.json，链接/陈旧实体不残留 → 真隔离。
+// pruneNonSettings 仅解除指向共享源的链接；保留本地历史、配置和自定义链接。
 func pruneNonSettings(profileDir string) error {
+	home, err := ClaudeHome()
+	if err != nil {
+		return err
+	}
 	entries, err := os.ReadDir(profileDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
 		return err
 	}
 	for _, ent := range entries {
-		if ent.Name() == denySettings {
+		link := filepath.Join(profileDir, ent.Name())
+		target, err := os.Readlink(link)
+		if err != nil {
 			continue
 		}
-		if err := os.RemoveAll(filepath.Join(profileDir, ent.Name())); err != nil {
-			return i18n.Ew("profile.cleanup", err, ent.Name())
+		expected := filepath.Join(home, ent.Name())
+		for _, e := range sharedEntries {
+			if ent.Name() == e.name && e.targetRel != "" {
+				expected = filepath.Join(home, e.targetRel)
+			}
+		}
+		if sameLink(target, expected) {
+			if err := os.Remove(link); err != nil {
+				return i18n.Ew("profile.cleanup", err, ent.Name())
+			}
 		}
 	}
 	return nil

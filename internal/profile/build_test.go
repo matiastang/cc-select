@@ -356,3 +356,25 @@ func writeProvidersJSON(t *testing.T, json string) {
 		t.Fatal(err)
 	}
 }
+
+func TestFullPreservesLocalHistory(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
+	setTempClaudeHome(t)
+	dir, err := Ensure("demo", map[string]string{"K": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := filepath.Join(dir, "projects", "history")
+	if err = os.MkdirAll(filepath.Dir(history), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(history, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Ensure("demo", map[string]string{"K": "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(history); err != nil || string(data) != "keep" {
+		t.Fatalf("history lost: %v", err)
+	}
+}
