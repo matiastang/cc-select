@@ -52,10 +52,19 @@ func runUse(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf(i18n.T("cli.mode.invalid"), mode)
 	}
 
+	s := shell.Shell(useShellFlag)
+	if s == shell.Unknown {
+		s = shell.Detect()
+	}
+	emitter, err := shell.For(s)
+	if err != nil {
+		return err
+	}
+
 	// Mode P（proxy，specs/001）：第三方目标走专属分支（ensure daemon + SyncProxy +
 	// 提交路由后发射）。官方目标不参与 Mode P（研究 D2），落到下方既有路径。
 	if mode == prefs.ModeProxy && target.ID != config.OfficialProviderID {
-		return runUseProxy(cmd, target)
+		return runUseProxy(cmd, target, emitter)
 	}
 
 	// 按模式（幂等）构建 profile：Mode B 重合并 settings + 自愈链接，Mode A 仅写 env。
@@ -77,14 +86,6 @@ func runUse(cmd *cobra.Command, args []string) error {
 	}
 
 	// 解析目标 shell 语法。
-	s := shell.Shell(useShellFlag)
-	if s == shell.Unknown {
-		s = shell.Detect()
-	}
-	emitter, err := shell.For(s)
-	if err != nil {
-		return err
-	}
 
 	changes := withConfigDir(switcher.Plan(target), dir)
 	if tid := os.Getenv(config.TerminalIDVar); routes.ValidateTID(tid) {
@@ -112,31 +113,24 @@ func runUse(cmd *cobra.Command, args []string) error {
 // runUseProxy 是 Mode P 的 use 分支（specs/001 contracts/cli.md §3）。
 //
 // Shell 导出的 TID 由进程继承。先提交路由，再允许 wrapper 更新环境。
-func runUseProxy(cmd *cobra.Command, target config.Provider) error {
-	// 先确保 daemon 在位（失败即中止并给恢复指引，FR-011）——profile 的
-	// BASE_URL 要固化它的 addr，必须先拿到。
-	addr, err := ensureRouterFn()
-	if err != nil {
-		return fmt.Errorf(i18n.T("cli.use.ensureRouterFailed"), err)
-	}
-
-	s := shell.Shell(useShellFlag)
-	if s == shell.Unknown {
-		s = shell.Detect()
-	}
-	emitter, err := shell.For(s)
-	if err != nil {
-		return err
-	}
+func runUseProxy(cmd *cobra.Command, target config.Provider, emitter shell.Emitter) error {
 
 	tid := os.Getenv(config.TerminalIDVar)
 	if tid == "" {
+		var err error
 		tid, err = routes.NewTID()
 		if err != nil {
 			return err
 		}
 	} else if !routes.ValidateTID(tid) {
 		return fmt.Errorf(i18n.T("cli.route.badTID"), tid)
+	}
+
+	// 先确保 daemon 在位（失败即中止并给恢复指引，FR-011）——profile 的
+	// BASE_URL 要固化它的 addr，必须先拿到。
+	addr, err := ensureRouterFn()
+	if err != nil {
+		return fmt.Errorf(i18n.T("cli.use.ensureRouterFailed"), err)
 	}
 
 	dir, warnings, serr := profile.SyncTerminal(target.ID, "http://"+addr, tid)
