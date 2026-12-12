@@ -130,3 +130,7 @@
 - [x] i18n：en / zh（CLI + Web 共享 `prefs.json` 语言偏好）
 
 > Go 下的具体依赖（`cobra`、`zalando/go-keyring`、标准库 `net/http` + `embed`、`react-i18next` 等）已在实现期落地，详见 `go.mod` 与各 `internal/` 包文档。
+
+### v0.1.4 运行目录兼容约定
+
+R13 延续 JSON 与系统钥匙串。providers.json 保存声明，Full 沿用 profiles/<id> 的独立状态，其他模式使用单独的派生目录。旧版 settings.json 仅在缺少声明时作为迁移来源。Shell 通过 CLAUDE_CONFIG_DIR 选择运行目录。

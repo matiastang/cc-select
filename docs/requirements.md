@@ -301,6 +301,17 @@
 
 **实现完成（2026-11-06，specs/005 T001–T029 全勾）**：双层门禁已落地——本地 pre-commit（lefthook，增量）+ CI（`make check` 含全量门禁、test job 覆盖率棘轮、lint job 漏洞扫描）。存量违规经 `quality-baseline.json` 显式豁免（棘轮只紧不松）。工具链：golangci-lint v2.15.0 / govulncheck v1.9.0（go tool 锁版）、eslint 5 条规模复杂度规则、jscpd 5.4.2、knip 6.44.1、自研 tools/qualitygate（TDD，含单测）。Go 工具链随标准库漏洞清零升至 1.26.10（Q24 的 staticcheck/errcheck 等默认集未启用：与 R12 规模/复杂度目标正交且存量噪声大，属后续显式决策——research §1）。运维真值见 [quality-gates.md](./quality-gates.md)，验收见 [acceptance-tests.md](./acceptance-tests.md) AC20。回归全绿：make check / quality-coverage / Go 单测+集成 17 包 / vitest 118 / Playwright 19。
 
+### v0.1.4 · R13 代码审查整改（2026-12-13）
+
+- 整改[审查报告](./codereview/2026-12-13-v0.1.4-review.md)全部 23 项，覆盖数据保全、终端隔离、凭据、代理、桌面、发布及测试。编号沿用报告。
+- 先归档再按 SpecKit 顺序执行，测试先行。逐项提交，每个提交正文包含“验收报告”、对应编号和验证结果。
+- 每轮完成后复审。新增问题同步登记到此处和日期报告，再修复并复验，直至无已知待修项。最终验收报告与首轮审查一并保存在 docs/codereview。
+- Q25（本轮兼容设计）继续使用本地 JSON 文件和 Shell wrapper。Full 保留既有真实数据，按模式分开运行配置，代理按终端隔离。保留旧配置的迁移路径。
+
+#### R13 复审增项
+
+- 24–25（设计复核）桌面端兼容 CLI 实际版本输出，支持目录不存在时安全安装。详见[复审记录](./codereview/2026-12-13-v0.1.4-follow-up.md)。
+
 ## 变更记录
 
 | 日期 | 变更 | 来源 |
@@ -325,4 +336,4 @@
 | 2026-11-02 | **v0.1.2 版本更新**：修复 Mode P 用量查询访问本地 router 的 401；修复 1M 上下文后缀模型的槽位匹配与上游转发，保留 beta 请求头透传；补充对应验收与路由契约。 | 开发完成 |
 | 2026-11-06 | 新增 v0.1.3 需求 R12：代码质量门禁（git commit + CI 双层校验文件行数 / 函数长度 / 圈复杂度等规模复杂度约束，增量门禁 + 棘轮策略）；用户确认 Q23（四项增量扩展全纳入）与 Q24（golangci-lint）。 | 用户确认 |
 | 2026-11-06 | **v0.1.3 实现完成**（specs/005 T001–T029 全勾）：双层质量门禁（pre-commit 增量 + CI 全量）落地，存量基线豁免 + 棘轮只紧不松；golangci-lint / eslint 5 规则 / jscpd / knip / govulncheck / npm audit / 覆盖率阈值全接入；tools/qualitygate TDD 交付；Go 升 1.26.10 清零标准库漏洞；AC20 与 docs/quality-gates.md 就绪；循环评审 0 中等严重问题；回归全绿（check / coverage / 集成 17 包 / vitest 118 / e2e 19）。 | 开发完成 |
-
+| 2026-12-13 | v0.1.4 R13 代码审查整改与循环验收 | 用户提出 |
