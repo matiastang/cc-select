@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -88,7 +89,9 @@ func SyncProxy(id string, routerBaseURL string) (dir string, warnings []string, 
 	// 上抬真值（评审 #1）：本函数即将把 profile env 覆写为仅含代理 BASE_URL；
 	// 若 providers.json 尚无 env 而 profile 里存着真实 provider env（legacy 形态），
 	// 先抄进 providers.json——否则切回 Mode A/B 时真值永久丢失（往返污染）。
-	upliftLegacyEnv(id, routerBaseURL)
+	if err := upliftLegacyEnv(id, routerBaseURL); err != nil {
+		return "", nil, err
+	}
 	env := map[string]string{"ANTHROPIC_BASE_URL": routerBaseURL}
 	// 模型计划的真值源是 providers.json 的 provider env（profile env 只有代理
 	// BASE_URL，绝不可据其派生——research D2）；load 失败 → 空 plan → 跳过注入（告警）。
@@ -107,25 +110,35 @@ func SyncProxy(id string, routerBaseURL string) (dir string, warnings []string, 
 // upliftLegacyEnv 把仅存在于 profile settings.json 的 provider env 上抬进
 // providers.json（幂等：providers.json 已有 env 则跳过；profile env 是上一次
 // SyncProxy 的代理覆盖产物也跳过——其 BASE_URL 等于 routerBaseURL）。
-func upliftLegacyEnv(id, routerBaseURL string) {
+func upliftLegacyEnv(id, routerBaseURL string) error {
 	cfg, err := config.Load()
 	if err != nil {
-		return // 读不到就尽力而为（主流程不因上抬失败中断）
+		return err
 	}
 	p, ok := cfg.Providers[id]
 	if !ok || len(p.Env) > 0 {
-		return
+		return nil
 	}
 	env, err := ReadEnv(id)
-	if err != nil || len(env) == 0 {
-		return
+	if err != nil {
+		return err
 	}
-	if env["ANTHROPIC_BASE_URL"] == routerBaseURL {
-		return // 代理覆盖产物，无真值可救
+	if len(env) == 0 || env["ANTHROPIC_BASE_URL"] == routerBaseURL {
+		return nil
 	}
 	p.Env = env
 	cfg.Providers[id] = p
-	_ = config.Save(cfg)
+	if err := config.Save(cfg); err != nil {
+		return err
+	}
+	persisted, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(env, persisted.Providers[id].Env) {
+		return fmt.Errorf("profile %q migration conflict", id)
+	}
+	return nil
 }
 
 // syncFull 只替换 env 和工具管理的模型选项，保留用户设置。
