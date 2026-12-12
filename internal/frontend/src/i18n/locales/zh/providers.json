@@ -88,7 +88,7 @@
   },
   "keychain": {
     "title": "安全：将密钥保存到系统钥匙串",
-    "hint": "默认关闭：你设置的值保持原样保存（明文，文件权限 0600）。开启后 API key 会存入系统钥匙串，配置文件中将显示 $keychain 占位符而非真实值。",
+    "hint": "启用后，供应商清单以钥匙串引用保存 API key。直连模式仍需在运行配置中写入密钥，代理模式的运行配置不写入密钥。",
     "enable": "把 API key 保存到系统钥匙串（macOS 钥匙串 / Windows 凭据管理器 / Linux Secret Service）",
     "migrated": "已开启：{{n}} 条存量密钥迁入钥匙串。",
     "loadFailed": "钥匙串设置读取失败",

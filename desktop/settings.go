@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
 )
 
@@ -54,6 +55,13 @@ func (a *desktopAPI) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 		AutoStart:       *body.AutoStart,
 		AutoUpdateCheck: *body.AutoUpdateCheck,
 	}
+
+	release, err := config.Lock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer release()
 
 	// 先服务后落盘：autostart/tray 等 OS 层注册失败 → 503，prefs 不变更。
 	if a.SyncServices != nil {

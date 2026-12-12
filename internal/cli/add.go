@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
@@ -14,7 +13,6 @@ import (
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/presets"
-	"github.com/cc-select/cc-select/internal/router"
 	"github.com/cc-select/cc-select/internal/secrets"
 	"github.com/spf13/cobra"
 )
@@ -59,7 +57,7 @@ var addCmd = &cobra.Command{
 		if err := config.ValidateID(id); err != nil {
 			return err
 		}
-		if _, exists := a.Config.Providers[id]; exists {
+		if a.Config.HasID(id) {
 			return fmt.Errorf(i18n.T("cli.add.exists"), id, id)
 		}
 		r := bufio.NewReader(cmd.InOrStdin())
@@ -114,7 +112,7 @@ func registerProviderFlags(c *cobra.Command, fl *addFlags) {
 
 // normalizeProviderMode 把 --mode 的输入归一化为可存储的 per-provider 模式值。
 //   - "" / "default" / "inherit" → ""（继承全局，即不设覆盖）；
-//   - "settings-only" / "full" → 原样；
+//   - "settings-only" / "full" / "proxy" → 原样；
 //   - 其他 → 报错。
 //
 // 注意：edit 命令的「未传 --mode = 保持旧值」语义由 edit 自行处理，不在此函数。
@@ -122,7 +120,7 @@ func normalizeProviderMode(raw string) (prefs.Mode, error) {
 	switch raw {
 	case "", "default", "inherit":
 		return "", nil
-	case string(prefs.ModeSettingsOnly), string(prefs.ModeFull):
+	case string(prefs.ModeSettingsOnly), string(prefs.ModeFull), string(prefs.ModeProxy):
 		return prefs.Mode(raw), nil
 	default:
 		return "", fmt.Errorf(i18n.T("cli.add.modeInvalid"), raw)
@@ -206,6 +204,8 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 	return out, nil
 }
 
+// 交互阶段不持有配置锁，收集完成后再校验提交时的版本。
+// CLI 保存逻辑只在交互完成后进入。
 // readProviderInput 合并 flag 与交互式补全：flag 未提供的字段从 stdin 提示读取。
 // presetID 用于决定默认值和必填项。
 func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, presetID string) (addFlags, error) {
@@ -335,30 +335,39 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 	if len(missing) > 0 {
 		return fmt.Errorf(i18n.T("cli.add.requiredMissing"), id, presets.FormatMissing(missing))
 	}
+	release, err := config.Lock()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := a.Config.ReloadFor(id); err != nil {
+		return err
+	}
+	if a.Prefs, err = prefs.Load(); err != nil {
+		return err
+	}
 	if err := writeProvider(a, id, fl.name, env, providerMode, fl.preset, fl.apiFormat, fl.authField); err != nil {
 		return err
 	}
-	return config.Save(a.Config)
+	return nil
 }
 
 // writeProvider 按解析后的隔离模式构建 profile（SyncProfile），并把 id/name + env 真值 + 模式覆盖 + preset 元数据记入 providers.json。
 // env 含明文敏感值（token）。供 add/edit 共用。
 func writeProvider(a *app.App, id, name string, env map[string]string, providerMode prefs.Mode, presetID, apiFormat, authField string) error {
-	// 实际生效模式 = per-provider 覆盖（若有）> 全局 > 默认。
-	resolved := prefs.ResolveMode("", providerMode, a.Prefs.IsolationMode)
 	// 钥匙串开关显式开启（默认关）时，保存路径把敏感值占位化（产品决策 2026-08-29）。
+	if err := secrets.ValidateReferences(id, env, a.Config.Providers[id].Env); err != nil {
+		return err
+	}
 	if a.Prefs != nil && a.Prefs.KeychainEnabled {
 		if _, failed := migrateEnvFn(id, env); len(failed) > 0 {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, "; "))
+			return fmt.Errorf("%s %s", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, ", "))
 		}
-	}
-	if _, _, err := router.SyncProfile(id, env, resolved); err != nil {
-		return fmt.Errorf(i18n.T("cli.add.profileWriteFailed"), err)
 	}
 	if name == "" {
 		name = id
 	}
-	a.Config.Providers[id] = config.Provider{
+	p := config.Provider{
 		ID:            id,
 		Name:          name,
 		Env:           env, // env 真值随记录持久化（Mode P 时代 providers.json 是唯一持久真值源）
@@ -366,6 +375,9 @@ func writeProvider(a *app.App, id, name string, env map[string]string, providerM
 		PresetID:      presetID,
 		APIFormat:     apiFormat,
 		AuthField:     authField,
+	}
+	if err := a.SaveProvider(p, nil); err != nil {
+		return fmt.Errorf(i18n.T("cli.add.profileWriteFailed"), err)
 	}
 	return nil
 }

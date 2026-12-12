@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -140,10 +141,18 @@ func TestZshEmit_SetRef(t *testing.T) {
 	}
 }
 
-func TestZshEmit_Exec(t *testing.T) {
-	got := ZshEmitter{}.Emit([]Change{{Op: OpExec, Value: "cc-select route switch glm"}})
-	want := "cc-select route switch glm >/dev/null 2>&1 || true\n"
-	if got != want {
-		t.Errorf("Emit Exec:\nwant %q\ngot  %q", want, got)
+func TestUseWrapperHonoursExitStatus(t *testing.T) {
+	if !strings.Contains(PowerShellEmitter{}.InitSnippet("cc-select"), "$LASTEXITCODE") {
+		t.Error("PowerShell must check CLI status")
+	}
+	for _, name := range []string{"bash", "zsh"} {
+		bin, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		script := ZshEmitter{}.InitSnippet("/usr/bin/false") + "\nccs use missing"
+		if err := exec.Command(bin, "-c", script).Run(); err == nil {
+			t.Errorf("%s masked failed use", name)
+		}
 	}
 }

@@ -2,7 +2,9 @@
 # {{.Comment}}
 function ccs {
   if ($args.Count -gt 0 -and $args[0] -eq 'use') {
-    Invoke-Expression (& "{{.BinaryPath}}" use --shell powershell @($args | Select-Object -Skip 1) | Out-String)
+    $ccsChanges = & "{{.BinaryPath}}" use --shell powershell @($args | Select-Object -Skip 1) | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "cc-select use failed ($LASTEXITCODE)" }
+    Invoke-Expression $ccsChanges
   } else {
     & "{{.BinaryPath}}" @args
   }

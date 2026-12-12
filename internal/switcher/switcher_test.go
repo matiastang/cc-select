@@ -129,7 +129,7 @@ func TestPlanProxy_ZshRender(t *testing.T) {
 	}
 }
 
-func TestPlanProxy_OfficialFallbackCleansPseudoToken(t *testing.T) {
+func TestPlanProxy_OfficialFallbackDoesNotAssumeTokenOwnership(t *testing.T) {
 	setTempRoot(t)
 	tid := "ccs-" + strings.Repeat("ab", 16)
 	changes := PlanProxy(config.Provider{ID: config.OfficialProviderID}, tid)
@@ -150,8 +150,8 @@ func TestPlanProxy_OfficialFallbackCleansPseudoToken(t *testing.T) {
 	if !hasUnsetConfigDir {
 		t.Error("官方应 unset CLAUDE_CONFIG_DIR")
 	}
-	if !hasUnsetAuth {
-		t.Error("官方应 unset ANTHROPIC_AUTH_TOKEN（伪 token 不得发给官方端点）")
+	if hasUnsetAuth {
+		t.Error("官方不得无条件清理用户凭据")
 	}
 	if hasGuard {
 		t.Error("官方回退不应产出 TID 守卫")

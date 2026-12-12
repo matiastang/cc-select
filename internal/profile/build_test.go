@@ -154,11 +154,24 @@ func TestSync_FullPrunesLeftoverLinks(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dir, "projects")); err != nil {
 		t.Fatalf("B 模式应建立 projects 链接: %v", err)
 	}
-	// 再切 A：应清理链接，只剩 settings.json。
+	// Existing shared runtime is untouched, but a legacy link in Full is removed.
+	full, err := Dir("glm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(full, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = makeLink(filepath.Join(home, "projects"), filepath.Join(full, "projects"), true); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := Sync("glm", env, prefs.ModeFull); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "projects")); !os.IsNotExist(err) {
+	if _, err = os.Lstat(filepath.Join(dir, "projects")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(full, "projects")); !os.IsNotExist(err) {
 		t.Errorf("Full 模式应清理掉 projects 链接, err=%v", err)
 	}
 }
@@ -354,5 +367,27 @@ func writeProvidersJSON(t *testing.T, json string) {
 	}
 	if err := os.WriteFile(p, []byte(json), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFullPreservesLocalHistory(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
+	setTempClaudeHome(t)
+	dir, err := Ensure("demo", map[string]string{"K": "v"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := filepath.Join(dir, "projects", "history")
+	if err = os.MkdirAll(filepath.Dir(history), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(history, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Ensure("demo", map[string]string{"K": "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(history); err != nil || string(data) != "keep" {
+		t.Fatalf("history lost: %v", err)
 	}
 }

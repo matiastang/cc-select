@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"fmt"
+	"maps"
 
 	"github.com/cc-select/cc-select/internal/app"
 	"github.com/cc-select/cc-select/internal/config"
@@ -36,16 +37,20 @@ var editCmd = &cobra.Command{
 		}
 
 		// flag 未显式覆盖的字段保留旧值；apiKey 留空 = 保持旧 token。
-		fl := prefilledFrom(oldEnv, old, editFl)
+		editedEnv, err := applyFieldEdits(oldEnv, editFl)
+		if err != nil {
+			return err
+		}
+		fl := prefilledFrom(editedEnv, old, editFl)
 		r := bufio.NewReader(cmd.InOrStdin())
 		fl, err = readProviderInput(r, cmd.OutOrStdout(), fl, id, fl.preset)
 		if err != nil {
 			return err
 		}
 		if fl.apiKey == "" {
-			fl.apiKey = oldEnv[string(old.AuthField)]
+			fl.apiKey = editedEnv[fl.authField]
 			if fl.apiKey == "" {
-				fl.apiKey = oldEnv["ANTHROPIC_AUTH_TOKEN"]
+				fl.apiKey = editedEnv["ANTHROPIC_AUTH_TOKEN"]
 			}
 		}
 
@@ -63,9 +68,6 @@ var editCmd = &cobra.Command{
 			}
 			providerMode = pm
 		}
-
-		// 处理 --add-field / --remove-field。
-		fl = applyFieldEdits(oldEnv, fl)
 
 		if err := upsertProvider(a, id, fl, providerMode); err != nil {
 			return err
@@ -109,57 +111,28 @@ func prefilledFrom(oldEnv map[string]string, old config.Provider, fl addFlags) a
 	if fl.authField == "" {
 		fl.authField = old.AuthField
 	}
-	// 把旧 env 中没有出现在 flags 中的字段补进 --field，便于保留。
-	overrides, _ := parseFieldFlags(fl.fields)
-	for k, v := range oldEnv {
-		if k == "ANTHROPIC_BASE_URL" || k == "ANTHROPIC_MODEL" {
-			continue
-		}
-		if _, ok := overrides[k]; !ok {
-			overrides[k] = v
-		}
-	}
 	fl.fields = nil
-	for k, v := range overrides {
-		fl.fields = append(fl.fields, k+"="+v)
+	for k, v := range oldEnv {
+		if k != "ANTHROPIC_BASE_URL" && k != "ANTHROPIC_MODEL" {
+			fl.fields = append(fl.fields, k+"="+v)
+		}
 	}
 	return fl
 }
 
-// applyFieldEdits 在旧 env 基础上应用 --add-field 与 --remove-field。
-func applyFieldEdits(oldEnv map[string]string, fl addFlags) addFlags {
-	adds, err := parseFieldFlags(fl.addFields)
-	if err != nil {
-		return fl
-	}
-	removes := map[string]struct{}{}
-	for _, k := range fl.removeFields {
-		removes[k] = struct{}{}
-	}
-	merged := map[string]string{}
-	for k, v := range oldEnv {
-		if _, ok := removes[k]; ok {
-			continue
+// 使用独立副本，先合并显式值，再删除指定字段。专用参数最终由 prefilledFrom 保留。
+func applyFieldEdits(oldEnv map[string]string, fl addFlags) (map[string]string, error) {
+	fields := make(map[string]string, len(oldEnv))
+	maps.Copy(fields, oldEnv)
+	for _, flags := range [][]string{fl.fields, fl.addFields} {
+		values, err := parseFieldFlags(flags)
+		if err != nil {
+			return nil, err
 		}
-		merged[k] = v
+		maps.Copy(fields, values)
 	}
-	for k, v := range adds {
-		merged[k] = v
+	for _, k := range fl.removeFields {
+		delete(fields, k)
 	}
-	// 把合并结果写回 fl.fields，供 upsertProvider 使用。
-	overrides, err := parseFieldFlags(fl.fields)
-	if err != nil {
-		return fl
-	}
-	for k, v := range merged {
-		overrides[k] = v
-	}
-	for k := range removes {
-		delete(overrides, k)
-	}
-	fl.fields = nil
-	for k, v := range overrides {
-		fl.fields = append(fl.fields, k+"="+v)
-	}
-	return fl
+	return fields, nil
 }

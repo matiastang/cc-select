@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/routes"
@@ -228,5 +229,41 @@ func TestModelRewrite_MappingContract(t *testing.T) {
 				t.Errorf("旧 model 不得残留: %s", cap.body)
 			}
 		})
+	}
+}
+
+func TestModelRewriteHugeBodyPreservesWholeStream(t *testing.T) {
+	const maxSize = 32 << 20
+	payload := strings.Repeat("x", maxSize) + "tail"
+	for _, length := range []int64{int64(len(payload)), -1} {
+		req := rewriteReq(t, payload, "application/json")
+		req.ContentLength = length
+		seen := false
+		ModelRewrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen = true
+			if r.ContentLength != length {
+				t.Errorf("content length %d, want %d", r.ContentLength, length)
+			}
+			if _, err := io.CopyN(io.Discard, r.Body, maxSize); err != nil {
+				t.Fatal(err)
+			}
+			tail, err := io.ReadAll(r.Body)
+			if err != nil || string(tail) != "tail" {
+				t.Errorf("stream truncated %q %v", tail, err)
+			}
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		if !seen {
+			t.Error("large request not forwarded")
+		}
+	}
+}
+
+func TestModelRewriteRejectsFailedRead(t *testing.T) {
+	req := rewriteReq(t, "bad", "application/json")
+	req.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+	w := httptest.NewRecorder()
+	ModelRewrite(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("read failure reached upstream") })).ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status %d", w.Code)
 	}
 }

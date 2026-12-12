@@ -6,7 +6,6 @@ import (
 	"github.com/cc-select/cc-select/internal/app"
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/i18n"
-	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/spf13/cobra"
 )
 
@@ -17,6 +16,11 @@ var removeCmd = &cobra.Command{
 	Aliases: []string{"rm"},
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		release, err := config.Lock()
+		if err != nil {
+			return err
+		}
+		defer release()
 		a, err := app.New()
 		if err != nil {
 			return err
@@ -32,14 +36,10 @@ var removeCmd = &cobra.Command{
 		}
 
 		// 删除该 provider 的 profile 目录（含 settings.json）。
-		if err := profile.Remove(id); err != nil {
+		if err := a.DeleteProvider(id); err != nil {
 			return fmt.Errorf(i18n.T("cli.remove.profileFailed"), err)
 		}
 
-		delete(a.Config.Providers, id)
-		if err := config.Save(a.Config); err != nil {
-			return err
-		}
 		fmt.Fprintln(cmd.OutOrStdout(), i18n.T("cli.remove.deleted", id))
 		return nil
 	},

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,7 @@ type presetDetailDTO struct {
 
 // apiHandler 持有依赖，处理 /api/v1/* 路由。
 type apiHandler struct {
+	resolveCLI func() (string, error)
 	// presetOpts 是预设源解析的注入点：生产 nil（DefaultOptions：锁定远端地址），
 	// 测试注入 httptest 地址（hermetic，不触网）。
 	presetOpts func() *presets.ResolveOptions
@@ -169,12 +171,7 @@ func (h *apiHandler) handleRemotePresets(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body: expect enabled(bool)"})
 			return
 		}
-		p, err := prefs.Load()
-		if err != nil {
-			p = &prefs.Prefs{}
-		}
-		p.RemotePresetsDisabled = !*body.Enabled
-		if err := prefs.Save(p); err != nil {
+		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.RemotePresetsDisabled = !*body.Enabled }); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
@@ -204,7 +201,8 @@ func (h *apiHandler) handleProvidersProbe(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var body struct {
-		Env map[string]string `json:"env"`
+		ProviderID string            `json:"providerId"`
+		Env        map[string]string `json:"env"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Env == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body: expect env object"})
@@ -212,6 +210,10 @@ func (h *apiHandler) handleProvidersProbe(w http.ResponseWriter, r *http.Request
 	}
 
 	env := body.Env
+	if err := resolveProbeAuth(body.ProviderID, env); err != nil {
+		writeJSON(w, http.StatusBadRequest, probe.Result{Error: &probe.ProbeError{Kind: probe.ErrAuth, Message: err.Error()}})
+		return
+	}
 	if t, ok := probeTargetOverride[env["ANTHROPIC_BASE_URL"]]; ok {
 		env = cloneEnvWithBase(env, t)
 	}
@@ -417,13 +419,7 @@ func (h *apiHandler) handleMode(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "isolationMode must be settings-only, full or proxy")
 			return
 		}
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		pr.IsolationMode = in.IsolationMode
-		if err := prefs.Save(pr); err != nil {
+		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.IsolationMode = in.IsolationMode }); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -460,13 +456,7 @@ func (h *apiHandler) handleLanguage(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, i18n.T("errors.web.invalidLanguage"))
 			return
 		}
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		pr.Language = string(l)
-		if err := prefs.Save(pr); err != nil {
+		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.Language = string(l) }); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -505,9 +495,13 @@ func (h *apiHandler) handleShellIntegrationInstall(w http.ResponseWriter, r *htt
 		Target string `json:"target"` // PowerShell 变体：powershell7 | powershell5；空=PS7 优先
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in) // shell/target 可选，空=自动检测
-	res, err := rcinteg.Install(in.Shell, in.Target)
+	resolve := h.resolveCLI
+	if resolve == nil {
+		resolve = os.Executable
+	}
+	res, err := rcinteg.InstallWithCLI(in.Shell, in.Target, resolve)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -597,6 +591,19 @@ func (h *apiHandler) listProviders(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": out})
 }
 
+func lockedApp() (*app.App, func(), error) {
+	release, err := config.Lock()
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := app.New()
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return a, release, nil
+}
+
 func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID            string            `json:"id"`
@@ -636,22 +643,22 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if _, exists := a.Config.Providers[in.ID]; exists {
+	defer release()
+	if a.Config.HasID(in.ID) {
 		writeError(w, http.StatusConflict, "provider already exists")
 		return
 	}
-	mode := prefs.ResolveMode("", in.IsolationMode, a.Prefs.IsolationMode)
-	envSaved, aerr := applySettings(in.ID, data, mode)
+	envSaved, aerr := providerEnv(in.ID, data, nil)
 	if aerr != nil {
 		writeError(w, http.StatusInternalServerError, aerr.Error())
 		return
 	}
-	a.Config.Providers[in.ID] = config.Provider{
+	provider := config.Provider{
 		ID:            in.ID,
 		Name:          in.Name,
 		Env:           envSaved,
@@ -660,7 +667,7 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 		APIFormat:     in.APIFormat,
 		AuthField:     in.AuthField,
 	}
-	if err := config.Save(a.Config); err != nil {
+	if err := a.SaveProvider(provider, data); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -710,38 +717,42 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		in.Name = id
 	}
 
-	data, err := resolveProviderSettings(in.Preset, in.APIKey, in.Overrides, in.APIFormat, in.AuthField, in.Settings)
+	// 新编辑器提交完整设置快照，同时保留 preset 元数据。旧调用方仍可只传模板覆盖。
+	template := in.Preset
+	if len(in.Settings) > 0 {
+		template = ""
+	}
+	data, err := resolveProviderSettings(template, in.APIKey, in.Overrides, in.APIFormat, in.AuthField, in.Settings)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer release()
 	if _, ok := a.Config.Providers[id]; !ok {
 		writeError(w, http.StatusNotFound, "provider not found")
 		return
 	}
-	mode := prefs.ResolveMode("", in.IsolationMode, a.Prefs.IsolationMode)
-	// 整体覆盖：按 mode 写 profile（env 真值随 applySettings 落盘 providers.json）。
-	envSaved, aerr := applySettings(id, data, mode)
+	envSaved, aerr := providerEnv(id, data, a.Config.Providers[id].Env)
 	if aerr != nil {
 		writeError(w, http.StatusInternalServerError, aerr.Error())
 		return
 	}
-	a.Config.Providers[id] = config.Provider{
+	provider := config.Provider{
 		ID:            id,
 		Name:          in.Name,
-		Env:           envSaved, // 写回快照，防下方 config.Save 旧值覆盖刚落盘的 env
+		Env:           envSaved,
 		IsolationMode: in.IsolationMode,
 		PresetID:      in.Preset,
 		APIFormat:     in.APIFormat,
 		AuthField:     in.AuthField,
 	}
-	if err := config.Save(a.Config); err != nil {
+	if err := a.SaveProvider(provider, data); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -753,18 +764,17 @@ func (h *apiHandler) deleteProvider(w http.ResponseWriter, _ *http.Request, id s
 		writeError(w, http.StatusBadRequest, "cannot delete built-in provider")
 		return
 	}
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer release()
 	if _, ok := a.Config.Providers[id]; !ok {
 		writeError(w, http.StatusNotFound, "provider not found")
 		return
 	}
-	_ = profile.Remove(id) // 删 profile 目录（含 settings.json）
-	delete(a.Config.Providers, id)
-	if err := config.Save(a.Config); err != nil {
+	if err := a.DeleteProvider(id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -779,6 +789,9 @@ func resolveProviderSettings(presetID, apiKey string, overrides map[string]strin
 			return nil, fmt.Errorf("unknown preset %q", presetID)
 		}
 		// API 格式与认证字段作为覆盖传入（高级选项）。
+		if overrides == nil {
+			overrides = make(map[string]string)
+		}
 		if apiFormat != "" {
 			overrides["_api_format"] = apiFormat
 		}
@@ -821,13 +834,8 @@ func normalizeSettings(raw json.RawMessage) ([]byte, error) {
 	return out, nil
 }
 
-// applySettings 按 mode 把 settings 写入 profile，并把 env 真值持久化到 providers.json。
-//   - Mode A（full）：原文写入 data，保留 env 之外字段（permissions、model 等）。
-//   - Mode B（settings-only）/ Mode P：只取 env 做整体替换；Mode P 下 profile 是
-//     派生产物（仅代理 BASE_URL），env 的持久真值必须落 providers.json。
-//
-// data 应是已校验/规范化的 JSON 对象字节。官方 provider 无 profile（no-op）。
-func applySettings(id string, data []byte, mode prefs.Mode) (map[string]string, error) {
+// providerEnv validates the submitted declaration before the shared save.
+func providerEnv(id string, data []byte, stored map[string]string) (map[string]string, error) {
 	var settings map[string]any
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return nil, fmt.Errorf(i18n.T("profile.parseGlobalSettings"), err)
@@ -846,38 +854,15 @@ func applySettings(id string, data []byte, mode prefs.Mode) (map[string]string, 
 	if perr != nil {
 		return nil, perr
 	}
+	if err := secrets.ValidateReferences(id, env, stored); err != nil {
+		return nil, err
+	}
 	if pr.KeychainEnabled {
-		_, _ = migrateSecretsEnvFn(id, env) // 单条迁移失败保持明文继续（不阻断保存）
-	}
-	// env 真值 → providers.json（与 CLI add/edit 的 writeProvider 行为对齐）。
-	if err := saveProviderEnv(id, env); err != nil {
-		return nil, err
-	}
-	if mode == prefs.ModeFull {
-		if _, err := profile.EnsureRaw(id, data); err != nil {
-			return nil, err
+		if _, failed := migrateSecretsEnvFn(id, env); len(failed) > 0 {
+			return nil, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
 		}
-		return env, nil
-	}
-	if _, _, err := router.SyncProfile(id, env, mode); err != nil {
-		return nil, err
 	}
 	return env, nil
-}
-
-// saveProviderEnv 把 env 写入 providers.json 对应 provider（存在则更新 Env 字段）。
-func saveProviderEnv(id string, env map[string]string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	p, ok := cfg.Providers[id]
-	if !ok {
-		p = config.Provider{ID: id} // create 流程：applySettings 先于元信息落库
-	}
-	p.Env = env
-	cfg.Providers[id] = p
-	return config.Save(cfg)
 }
 
 // isSensitiveVar 判断变量名是否敏感（用于 toDTO 脱敏：值不回传前端）。
@@ -997,8 +982,12 @@ func (h *apiHandler) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			q = "168h"
 		}
 		d, err := time.ParseDuration(q)
-		if err != nil || d <= 0 {
+		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid olderThan: "+err.Error())
+			return
+		}
+		if d <= 0 {
+			writeError(w, http.StatusBadRequest, "olderThan must be positive")
 			return
 		}
 		n, err := routes.Prune(d)
@@ -1018,7 +1007,7 @@ func (h *apiHandler) handleRouterEnsure(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	addr, err := ensureRouterFn()
+	addr, err := h.ensureRouter(r.Context())
 	if err != nil {
 		// 503 + 可诊断错误与恢复指引（FR-011）。
 		writeError(w, http.StatusServiceUnavailable, err.Error())
@@ -1105,35 +1094,44 @@ func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
+		release, err := config.Lock()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		defer release()
 		pr, err := prefs.Load()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		n := 0
+		if in.Enabled {
+			n, err = migrateKeychainConfig()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 		}
 		pr.KeychainEnabled = in.Enabled
 		if err := prefs.Save(pr); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if !in.Enabled {
-			writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
-			return
-		}
-		cfg, cerr := config.Load()
-		if cerr != nil {
-			writeError(w, http.StatusInternalServerError, cerr.Error())
-			return
-		}
-		n, failed := migrateSecretsFn(cfg)
-		if serr := config.Save(cfg); serr != nil {
-			writeError(w, http.StatusInternalServerError, serr.Error())
-			return
-		}
-		if failed == nil {
-			failed = []string{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "migrated": n, "failed": failed})
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": in.Enabled, "migrated": n, "failed": []string{}})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
+}
+
+func migrateKeychainConfig() (int, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return 0, err
+	}
+	n, failed := migrateSecretsFn(cfg)
+	if len(failed) > 0 {
+		return 0, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
+	}
+	return n, config.Save(cfg)
 }

@@ -48,31 +48,10 @@ func runUse(cmd *cobra.Command, args []string) error {
 
 	// 解析最终隔离模式：一次性 --mode > provider 覆盖 > 全局 > 默认(Mode B)。
 	mode := prefs.ResolveMode(prefs.Mode(useModeFlag), target.IsolationMode, a.Prefs.IsolationMode)
-
-	// Mode P（proxy，specs/001）：第三方目标走专属分支（ensure daemon + SyncProxy +
-	// 含路由同步语句的发射）。官方目标不参与 Mode P（研究 D2），落到下方既有路径。
-	if mode == prefs.ModeProxy && target.ID != config.OfficialProviderID {
-		return runUseProxy(cmd, target)
+	if !mode.Valid() {
+		return fmt.Errorf(i18n.T("cli.mode.invalid"), mode)
 	}
 
-	// 按模式（幂等）构建 profile：Mode B 重合并 settings + 自愈链接，Mode A 仅写 env。
-	// 官方 provider 的 Sync 为 no-op。env 真值优先取 providers.json 的 Provider.Env
-	// （评审 #1：Mode P→B 往返后 profile 里只剩代理 BASE_URL，不能再作真值源）；
-	// providers.json 无 env 的 legacy 形态回退 Sync(nil) 沿用 profile。
-	// proxy+官方：Sync 对官方 no-op，发射用 PlanProxy 官方回退（清伪 token）。
-	useEnv := target.Env
-	if len(useEnv) == 0 {
-		useEnv = nil
-	}
-	if _, warnings, serr := profile.Sync(target.ID, useEnv, mode); serr != nil {
-		return serr
-	} else {
-		for _, w := range warnings {
-			fmt.Fprintf(cmd.ErrOrStderr(), i18n.T("cli.use.warningPrefix")+"%s\n", w)
-		}
-	}
-
-	// 解析目标 shell 语法。
 	s := shell.Shell(useShellFlag)
 	if s == shell.Unknown {
 		s = shell.Detect()
@@ -82,14 +61,38 @@ func runUse(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	changes := switcher.Plan(target)
-	if mode == prefs.ModeProxy {
-		// 官方回退：unset CLAUDE_CONFIG_DIR + unset 伪 token（PlanProxy 官方分支）。
-		tid, terr := routes.NewTID()
-		if terr != nil {
-			return terr
+	// Mode P（proxy，specs/001）：第三方目标走专属分支（ensure daemon + SyncProxy +
+	// 提交路由后发射）。官方目标不参与 Mode P（研究 D2），落到下方既有路径。
+	if mode == prefs.ModeProxy && target.ID != config.OfficialProviderID {
+		return runUseProxy(cmd, target, emitter)
+	}
+
+	// 按模式（幂等）构建 profile：Mode B 重合并 settings + 自愈链接，Mode A 仅写 env。
+	// 官方 provider 的 Sync 为 no-op。env 真值优先取 providers.json 的 Provider.Env
+	// （评审 #1：Mode P→B 往返后 profile 里只剩代理 BASE_URL，不能再作真值源）；
+	// providers.json 无 env 的 legacy 形态回退 Sync(nil) 沿用 profile。
+	// 官方和直连均退出代理，只清除本工具注入的 token。
+	useEnv := target.Env
+	if len(useEnv) == 0 {
+		useEnv = nil
+	}
+	dir, warnings, serr := profile.Sync(target.ID, useEnv, mode)
+	if serr != nil {
+		return serr
+	} else {
+		for _, w := range warnings {
+			fmt.Fprintf(cmd.ErrOrStderr(), i18n.T("cli.use.warningPrefix")+"%s\n", w)
 		}
-		changes = switcher.PlanProxy(target, tid)
+	}
+
+	// 解析目标 shell 语法。
+
+	changes := withConfigDir(switcher.Plan(target), dir)
+	if tid := os.Getenv(config.TerminalIDVar); routes.ValidateTID(tid) {
+		changes = append(changes, shell.Change{Op: shell.OpUnset, Name: config.TerminalIDVar})
+		if os.Getenv(config.AuthTokenVar) == tid {
+			changes = append(changes, shell.Change{Op: shell.OpUnset, Name: config.AuthTokenVar})
+		}
 	}
 	out := emitter.Emit(changes)
 
@@ -109,10 +112,20 @@ func runUse(cmd *cobra.Command, args []string) error {
 
 // runUseProxy 是 Mode P 的 use 分支（specs/001 contracts/cli.md §3）。
 //
-// 发射关键点：路由同步语句（OpExec）在 eval 上下文里按 shell 的**真实** TID
-// 执行 route switch——二进制无法得知 shell 里既有的 TID，守卫只负责首建；
-// 因此本函数自身不写路由表（同步语句是唯一真值来源）。
-func runUseProxy(cmd *cobra.Command, target config.Provider) error {
+// Shell 导出的 TID 由进程继承。先提交路由，再允许 wrapper 更新环境。
+func runUseProxy(cmd *cobra.Command, target config.Provider, emitter shell.Emitter) error {
+
+	tid := os.Getenv(config.TerminalIDVar)
+	if tid == "" {
+		var err error
+		tid, err = routes.NewTID()
+		if err != nil {
+			return err
+		}
+	} else if !routes.ValidateTID(tid) {
+		return fmt.Errorf(i18n.T("cli.route.badTID"), tid)
+	}
+
 	// 先确保 daemon 在位（失败即中止并给恢复指引，FR-011）——profile 的
 	// BASE_URL 要固化它的 addr，必须先拿到。
 	addr, err := ensureRouterFn()
@@ -120,7 +133,8 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 		return fmt.Errorf(i18n.T("cli.use.ensureRouterFailed"), err)
 	}
 
-	if _, warnings, serr := profile.SyncProxy(target.ID, "http://"+addr); serr != nil {
+	dir, warnings, serr := profile.SyncTerminal(target.ID, "http://"+addr, tid)
+	if serr != nil {
 		return serr
 	} else {
 		for _, w := range warnings {
@@ -128,22 +142,10 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 		}
 	}
 
-	tid, err := routes.NewTID()
-	if err != nil {
+	if err := routes.Set(tid, target.ID); err != nil {
 		return err
 	}
-
-	s := shell.Shell(useShellFlag)
-	if s == shell.Unknown {
-		s = shell.Detect()
-	}
-	emitter, err := shell.For(s)
-	if err != nil {
-		return err
-	}
-
-	changes := switcher.PlanProxy(target, tid)
-	changes = append(changes, shell.Change{Op: shell.OpExec, Value: execName() + " route switch " + target.ID})
+	changes := withConfigDir(switcher.PlanProxy(target, tid), dir)
 	out := emitter.Emit(changes)
 
 	fmt.Fprint(cmd.OutOrStdout(), out)
@@ -157,11 +159,11 @@ func displayName(p config.Provider) string {
 	return p.DisplayName()
 }
 
-// execName 返回 eval 语句中引用自身可执行文件的安全字面量（单引号包裹，
-// 含空格路径安全；评审 #5：不能假设 cc-select 恒在 PATH 上）。
-func execName() string {
-	if p, err := os.Executable(); err == nil && p != "" {
-		return "'" + p + "'"
+func withConfigDir(changes []shell.Change, dir string) []shell.Change {
+	for i, c := range changes {
+		if c.Op == shell.OpSet && c.Name == profile.ConfigVar {
+			changes[i].Value = dir
+		}
 	}
-	return "cc-select"
+	return changes
 }

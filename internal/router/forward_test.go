@@ -82,11 +82,15 @@ func TestForward_InjectsBearerAndStripsPseudoToken(t *testing.T) {
 	entry := routes.Entry{TID: "ccs-11111111111111111111111111111111", Provider: "glm"}
 	req := httptest.NewRequest(http.MethodPost, "http://router.local/v1/messages", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer ccs-11111111111111111111111111111111")
+	req.Header.Set("X-API-Key", "foreign-key")
 	w := httptest.NewRecorder()
 	fwd.ServeHTTP(w, withEntryToReq(req, entry))
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200 got %d: %s", w.Code, w.Body.String())
+	}
+	if rec.apiKeys[0] != "" {
+		t.Error("bearer provider inherited foreign api key")
 	}
 	if rec.authz[0] != "Bearer sk-real" {
 		t.Errorf("上游应收到真 token，got %q", rec.authz[0])
@@ -111,6 +115,8 @@ func TestForward_APIKeyHeader(t *testing.T) {
 
 	fwd := NewForward(nil)
 	req := httptest.NewRequest(http.MethodPost, "http://router.local/v1/messages", nil)
+	req.Header.Set("Authorization", "Bearer foreign-token")
+	req.Header.Set("X-API-Key", "foreign-key")
 	w := httptest.NewRecorder()
 	fwd.ServeHTTP(w, withEntryToReq(req, routes.Entry{Provider: "glm"}))
 
@@ -259,5 +265,34 @@ func TestForward_LegacyProviderEnvFallsBackToProfile(t *testing.T) {
 	}
 	if rec.authz[0] != "Bearer sk-legacy" {
 		t.Errorf("应使用 profile 里的真值 token: got %q", rec.authz[0])
+	}
+}
+
+func TestForwardSharesProviderSnapshotWithModelRewrite(t *testing.T) {
+	first := &upstreamRecorder{respStatus: 200}
+	second := &upstreamRecorder{respStatus: 200}
+	newUpstream(t, first)
+	newUpstream(t, second)
+	provider := func(url, model string) string {
+		return `{"providers":{"glm":{"id":"glm","env":{"ANTHROPIC_BASE_URL":"` + url + `","ANTHROPIC_MODEL":"` + model + `"}}}}`
+	}
+	setTempProviders(t, provider(first.URL, "first-model"))
+	forward := NewForward(nil)
+	handler := ModelRewrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 模拟请求进行中另一进程修改配置。只允许后续请求看到新地址和新模型。
+		if err := os.WriteFile(os.Getenv("CC_SELECT_CONFIG"), []byte(provider(second.URL, "second-model")), 0600); err != nil {
+			t.Fatal(err)
+		}
+		forward.ServeHTTP(w, r)
+	}))
+	for range 2 {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, rewriteReq(t, `{"model":"alias"}`, "application/json"))
+		if w.Code != http.StatusOK {
+			t.Fatalf("unexpected status %d", w.Code)
+		}
+	}
+	if len(first.bodies) != 1 || len(second.bodies) != 1 || first.bodies[0] != `{"model":"first-model"}` || second.bodies[0] != `{"model":"second-model"}` {
+		t.Fatalf("inconsistent request snapshots: first=%v second=%v", first.bodies, second.bodies)
 	}
 }

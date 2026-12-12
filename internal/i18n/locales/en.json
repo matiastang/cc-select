@@ -23,7 +23,7 @@
       "short": "Switch the current shell to the specified provider (outputs shell statements for eval)",
       "long": "Switch the current terminal to the specified provider.\n\nMechanism: ccs use X exports CLAUDE_CONFIG_DIR to X's isolated config directory; Claude reads that directory's settings.json (including X's env) on startup, routing to provider X. The official provider (claude-official) unsets CLAUDE_CONFIG_DIR, falling back to ~/.claude.\n\nCalling cc-select use <provider> directly only prints statements; to apply them run:\n  eval \"$(cc-select use <provider>)\"\nor use the alias: ccs use <provider>",
       "shellFlag": "Target shell syntax (zsh/bash/powershell); auto-detected by default",
-      "modeFlag": "One-shot isolation mode (settings-only|full); applies only to this invocation and is not persisted",
+      "modeFlag": "One-shot isolation mode (settings-only|full|proxy); applies only to this invocation and is not persisted",
       "switched": "→ Switched to %s (%s). New terminals will inherit this environment.",
       "pickerUpgradeWarning": "Note: Claude Code below 2.1.242 does not support the /model custom model list (modelPicker). Upgrade to enable real model display and switching.",
       "warningPrefix": "⚠ ",
@@ -36,13 +36,13 @@
       "apiKeyFlag": "API key (ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY depending on preset; pass in plaintext; optional in interactive mode, read securely from terminal)",
       "modelFlag": "ANTHROPIC_MODEL",
       "baseURLFlag": "ANTHROPIC_BASE_URL",
-      "modeFlag": "Per-provider isolation mode override (settings-only|full|default=inherit global)",
+      "modeFlag": "Per-provider isolation mode override (settings-only|full|proxy|default=inherit global)",
       "presetFlag": "Built-in provider preset (e.g. deepseek, zhipu-glm, kimi, openrouter, custom); omit for interactive selection",
       "apiFormatFlag": "API format override (anthropic|openai_chat|openai_responses|gemini_native); advanced",
       "authFieldFlag": "Authentication env var override (ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY); advanced",
       "fieldFlag": "Override any env field (KEY=VALUE); can be specified multiple times",
       "exists": "provider %q already exists; use cc-select edit %s to modify it",
-      "modeInvalid": "invalid --mode %q (options: settings-only | full | default)",
+      "modeInvalid": "invalid --mode %q (options: settings-only | full | proxy | default)",
       "unknownPreset": "unknown preset %q; run cc-select add <id> without --preset to see the list",
       "presetPrompt": "Available provider presets (choose a number or enter the preset id, leave empty for custom):",
       "presetChoice": "Preset",
@@ -87,7 +87,7 @@
       "long": "View or set cc-select's global isolation mode (written to ~/.cc-select/prefs.json).\n\n  cc-select mode                 show current global mode\n  cc-select mode settings-only   Mode B (default): only settings.json is isolated, other contents are shared\n  cc-select mode full            Mode A: full directory isolation\n\nPer-provider override: cc-select edit <id> --mode ...\nOne-shot switch:       cc-select use  <id> --mode ... (not persisted)\nPriority: one-shot > provider > global > default (Mode B).",
       "current": "Global isolation mode: %s",
       "defaultHint": "(not explicitly set; using default %s)",
-      "invalid": "invalid mode %q (options: settings-only | full)",
+      "invalid": "invalid mode %q (options: settings-only | full | proxy)",
       "set": "✓ Global isolation mode set to %s",
       "migrated": "migrated %d secret(s) to keychain",
       "migrateFailed": "migration failure: "
@@ -237,6 +237,7 @@
       "unsupported": "unsupported shell: %q"
     },
     "rcinteg": {
+      "invalidMarkers": "Unmatched or nested cc-select markers. Repair your shell profile before reinstalling.",
       "locateExe": "locate cc-select executable: %w",
       "unsupportedShell": "%s is not supported for one-click install; please use zsh / bash / PowerShell",
       "homeDir": "unable to locate user home directory; please add the following manually",
@@ -305,6 +306,7 @@
     "createSymlink": "create symbolic link %s (requires Developer Mode / admin)"
   },
   "desktop": {
+    "cliRequired": "Install the cc-select CLI in Desktop settings first.",
     "tray": {
       "noProviders": "No providers yet (open app to configure)",
       "copyHeader": "Copy switch command",
