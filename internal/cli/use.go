@@ -59,7 +59,7 @@ func runUse(cmd *cobra.Command, args []string) error {
 	// 官方 provider 的 Sync 为 no-op。env 真值优先取 providers.json 的 Provider.Env
 	// （评审 #1：Mode P→B 往返后 profile 里只剩代理 BASE_URL，不能再作真值源）；
 	// providers.json 无 env 的 legacy 形态回退 Sync(nil) 沿用 profile。
-	// proxy+官方：Sync 对官方 no-op，发射用 PlanProxy 官方回退（清伪 token）。
+	// 官方和直连均退出代理，只清除本工具注入的 token。
 	useEnv := target.Env
 	if len(useEnv) == 0 {
 		useEnv = nil
@@ -83,13 +83,11 @@ func runUse(cmd *cobra.Command, args []string) error {
 	}
 
 	changes := switcher.Plan(target)
-	if mode == prefs.ModeProxy {
-		// 官方回退：unset CLAUDE_CONFIG_DIR + unset 伪 token（PlanProxy 官方分支）。
-		tid, terr := routes.NewTID()
-		if terr != nil {
-			return terr
+	if tid := os.Getenv(config.TerminalIDVar); routes.ValidateTID(tid) {
+		changes = append(changes, shell.Change{Op: shell.OpUnset, Name: config.TerminalIDVar})
+		if os.Getenv(config.AuthTokenVar) == tid {
+			changes = append(changes, shell.Change{Op: shell.OpUnset, Name: config.AuthTokenVar})
 		}
-		changes = switcher.PlanProxy(target, tid)
 	}
 	out := emitter.Emit(changes)
 

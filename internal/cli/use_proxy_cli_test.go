@@ -82,6 +82,9 @@ func TestUse_ProxyMode_EnsureFailsAborts(t *testing.T) {
 }
 
 func TestUse_ProxyMode_OfficialFallsBack(t *testing.T) {
+	tid, _ := routes.NewTID()
+	t.Setenv(config.TerminalIDVar, tid)
+	t.Setenv(config.AuthTokenVar, tid)
 	setTempCfg(t)
 	writeProviders(t)
 	calls := stubEnsure(t, "127.0.0.1:48270", nil)
@@ -172,5 +175,31 @@ func TestUseProxyCommitsRouteBeforeShell(t *testing.T) {
 	out, _, err = execRoot(t, "", "use", "minimax", "--mode", "proxy", "--shell", "powershell")
 	if err == nil || out != "" {
 		t.Fatalf("route failure emitted changes: %v %q", err, out)
+	}
+}
+
+func TestUseLeavesProxyOnlyClearsManagedToken(t *testing.T) {
+	setTempCfg(t)
+	writeProviders(t)
+	if _, err := profile.Ensure("glm", map[string]string{"ANTHROPIC_MODEL": "glm"}); err != nil {
+		t.Fatal(err)
+	}
+	tid, _ := routes.NewTID()
+	t.Setenv(config.TerminalIDVar, tid)
+	if err := routes.Set(tid, "minimax"); err != nil {
+		t.Fatal(err)
+	}
+	for _, scenario := range []struct{ target, mode, token string }{
+		{config.OfficialProviderID, "proxy", tid},
+		{config.OfficialProviderID, "settings-only", "custom"},
+		{config.OfficialProviderID, "proxy", "custom"},
+		{"glm", "full", tid},
+		{"glm", "settings-only", tid},
+	} {
+		t.Setenv(config.AuthTokenVar, scenario.token)
+		out, _, err := execRoot(t, "", "use", scenario.target, "--mode", scenario.mode, "--shell", "zsh")
+		if err != nil || !strings.Contains(out, "unset CC_SELECT_TID") || strings.Contains(out, "unset ANTHROPIC_AUTH_TOKEN") != (scenario.token == tid) {
+			t.Errorf("%+v: %v %q", scenario, err, out)
+		}
 	}
 }
