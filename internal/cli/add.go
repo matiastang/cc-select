@@ -14,7 +14,6 @@ import (
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/presets"
-	"github.com/cc-select/cc-select/internal/router"
 	"github.com/cc-select/cc-select/internal/secrets"
 	"github.com/spf13/cobra"
 )
@@ -206,6 +205,7 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 	return out, nil
 }
 
+// 交互阶段不持有配置锁，收集完成后再校验提交时的版本。
 // readProviderInput 合并 flag 与交互式补全：flag 未提供的字段从 stdin 提示读取。
 // presetID 用于决定默认值和必填项。
 func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, presetID string) (addFlags, error) {
@@ -349,27 +349,22 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 	if err := writeProvider(a, id, fl.name, env, providerMode, fl.preset, fl.apiFormat, fl.authField); err != nil {
 		return err
 	}
-	return config.Save(a.Config)
+	return nil
 }
 
 // writeProvider 按解析后的隔离模式构建 profile（SyncProfile），并把 id/name + env 真值 + 模式覆盖 + preset 元数据记入 providers.json。
 // env 含明文敏感值（token）。供 add/edit 共用。
 func writeProvider(a *app.App, id, name string, env map[string]string, providerMode prefs.Mode, presetID, apiFormat, authField string) error {
-	// 实际生效模式 = per-provider 覆盖（若有）> 全局 > 默认。
-	resolved := prefs.ResolveMode("", providerMode, a.Prefs.IsolationMode)
 	// 钥匙串开关显式开启（默认关）时，保存路径把敏感值占位化（产品决策 2026-08-29）。
 	if a.Prefs != nil && a.Prefs.KeychainEnabled {
 		if _, failed := migrateEnvFn(id, env); len(failed) > 0 {
 			fmt.Fprintf(os.Stderr, "%s: %s\n", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, "; "))
 		}
 	}
-	if _, _, err := router.SyncProfile(id, env, resolved); err != nil {
-		return fmt.Errorf(i18n.T("cli.add.profileWriteFailed"), err)
-	}
 	if name == "" {
 		name = id
 	}
-	a.Config.Providers[id] = config.Provider{
+	p := config.Provider{
 		ID:            id,
 		Name:          name,
 		Env:           env, // env 真值随记录持久化（Mode P 时代 providers.json 是唯一持久真值源）
@@ -377,6 +372,9 @@ func writeProvider(a *app.App, id, name string, env map[string]string, providerM
 		PresetID:      presetID,
 		APIFormat:     apiFormat,
 		AuthField:     authField,
+	}
+	if err := a.SaveProvider(p, nil); err != nil {
+		return fmt.Errorf(i18n.T("cli.add.profileWriteFailed"), err)
 	}
 	return nil
 }
