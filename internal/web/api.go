@@ -171,12 +171,7 @@ func (h *apiHandler) handleRemotePresets(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body: expect enabled(bool)"})
 			return
 		}
-		p, err := prefs.Load()
-		if err != nil {
-			p = &prefs.Prefs{}
-		}
-		p.RemotePresetsDisabled = !*body.Enabled
-		if err := prefs.Save(p); err != nil {
+		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.RemotePresetsDisabled = !*body.Enabled }); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
@@ -424,13 +419,7 @@ func (h *apiHandler) handleMode(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "isolationMode must be settings-only, full or proxy")
 			return
 		}
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		pr.IsolationMode = in.IsolationMode
-		if err := prefs.Save(pr); err != nil {
+		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.IsolationMode = in.IsolationMode }); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -467,13 +456,7 @@ func (h *apiHandler) handleLanguage(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, i18n.T("errors.web.invalidLanguage"))
 			return
 		}
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		pr.Language = string(l)
-		if err := prefs.Save(pr); err != nil {
+		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.Language = string(l) }); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

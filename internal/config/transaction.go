@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"github.com/cc-select/cc-select/internal/filelock"
+	"github.com/cc-select/cc-select/internal/prefs"
 	"path/filepath"
 	"reflect"
 )
@@ -27,4 +28,19 @@ func (c *Config) ReloadFor(id string) error {
 	}
 	*c = *current
 	return nil
+}
+
+// UpdatePrefs applies one field change to the latest preferences under the shared storage lock.
+func UpdatePrefs(mutate func(*prefs.Prefs)) error {
+	release, err := Lock()
+	if err != nil {
+		return err
+	}
+	defer release()
+	p, err := prefs.Load()
+	if err != nil {
+		return err
+	}
+	mutate(p)
+	return prefs.Save(p)
 }
