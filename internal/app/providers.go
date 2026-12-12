@@ -26,7 +26,7 @@ func (a *App) SaveProvider(p config.Provider, raw []byte) error {
 		return err
 	}
 	if mode == prefs.ModeFull && len(raw) > 0 {
-		_, err = profile.EnsureRaw(p.ID, raw)
+		_, err = profile.WriteFullSettings(p.ID, raw, p.Env)
 	} else {
 		_, _, err = router.SyncProfile(p.ID, p.Env, mode)
 	}

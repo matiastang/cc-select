@@ -18,6 +18,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/i18n"
@@ -264,4 +265,17 @@ func resolvePlaceholders(env map[string]string) (map[string]string, []string) {
 		out[k] = real
 	}
 	return out, warns
+}
+
+// WriteFullSettings preserves custom settings while resolving runtime credentials.
+func WriteFullSettings(id string, raw []byte, env map[string]string) (string, error) {
+	resolved, warnings := resolvePlaceholders(env)
+	if len(warnings) > 0 {
+		return "", errors.New(strings.Join(warnings, ", "))
+	}
+	merged, err := mergeSettings(raw, resolved)
+	if err != nil {
+		return "", err
+	}
+	return EnsureRaw(id, merged)
 }

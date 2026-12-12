@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
@@ -206,6 +205,7 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 }
 
 // 交互阶段不持有配置锁，收集完成后再校验提交时的版本。
+// CLI 保存逻辑只在交互完成后进入。
 // readProviderInput 合并 flag 与交互式补全：flag 未提供的字段从 stdin 提示读取。
 // presetID 用于决定默认值和必填项。
 func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, presetID string) (addFlags, error) {
@@ -356,9 +356,12 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 // env 含明文敏感值（token）。供 add/edit 共用。
 func writeProvider(a *app.App, id, name string, env map[string]string, providerMode prefs.Mode, presetID, apiFormat, authField string) error {
 	// 钥匙串开关显式开启（默认关）时，保存路径把敏感值占位化（产品决策 2026-08-29）。
+	if err := secrets.ValidateReferences(id, env, a.Config.Providers[id].Env); err != nil {
+		return err
+	}
 	if a.Prefs != nil && a.Prefs.KeychainEnabled {
 		if _, failed := migrateEnvFn(id, env); len(failed) > 0 {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, "; "))
+			return fmt.Errorf("%s %s", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, ", "))
 		}
 	}
 	if name == "" {

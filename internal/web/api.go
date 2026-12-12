@@ -670,7 +670,7 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "provider already exists")
 		return
 	}
-	envSaved, aerr := providerEnv(in.ID, data)
+	envSaved, aerr := providerEnv(in.ID, data, nil)
 	if aerr != nil {
 		writeError(w, http.StatusInternalServerError, aerr.Error())
 		return
@@ -755,7 +755,7 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		writeError(w, http.StatusNotFound, "provider not found")
 		return
 	}
-	envSaved, aerr := providerEnv(id, data)
+	envSaved, aerr := providerEnv(id, data, a.Config.Providers[id].Env)
 	if aerr != nil {
 		writeError(w, http.StatusInternalServerError, aerr.Error())
 		return
@@ -852,7 +852,7 @@ func normalizeSettings(raw json.RawMessage) ([]byte, error) {
 }
 
 // providerEnv validates the submitted declaration before the shared save.
-func providerEnv(id string, data []byte) (map[string]string, error) {
+func providerEnv(id string, data []byte, stored map[string]string) (map[string]string, error) {
 	var settings map[string]any
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return nil, fmt.Errorf(i18n.T("profile.parseGlobalSettings"), err)
@@ -871,8 +871,13 @@ func providerEnv(id string, data []byte) (map[string]string, error) {
 	if perr != nil {
 		return nil, perr
 	}
+	if err := secrets.ValidateReferences(id, env, stored); err != nil {
+		return nil, err
+	}
 	if pr.KeychainEnabled {
-		_, _ = migrateSecretsEnvFn(id, env) // 单条迁移失败保持明文继续（不阻断保存）
+		if _, failed := migrateSecretsEnvFn(id, env); len(failed) > 0 {
+			return nil, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
+		}
 	}
 	return env, nil
 }
@@ -1117,30 +1122,33 @@ func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		n := 0
+		if in.Enabled {
+			n, err = migrateKeychainConfig()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
 		pr.KeychainEnabled = in.Enabled
 		if err := prefs.Save(pr); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if !in.Enabled {
-			writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
-			return
-		}
-		cfg, cerr := config.Load()
-		if cerr != nil {
-			writeError(w, http.StatusInternalServerError, cerr.Error())
-			return
-		}
-		n, failed := migrateSecretsFn(cfg)
-		if serr := config.Save(cfg); serr != nil {
-			writeError(w, http.StatusInternalServerError, serr.Error())
-			return
-		}
-		if failed == nil {
-			failed = []string{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": true, "migrated": n, "failed": failed})
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": in.Enabled, "migrated": n, "failed": []string{}})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
+}
+
+func migrateKeychainConfig() (int, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return 0, err
+	}
+	n, failed := migrateSecretsFn(cfg)
+	if len(failed) > 0 {
+		return 0, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
+	}
+	return n, config.Save(cfg)
 }
