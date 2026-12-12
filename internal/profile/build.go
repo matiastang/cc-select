@@ -128,9 +128,13 @@ func upliftLegacyEnv(id, routerBaseURL string) {
 	_ = config.Save(cfg)
 }
 
-// syncFull 写 {"env": env} 并清理其余条目（权威隔离）。
+// syncFull 只替换 env 和工具管理的模型选项，保留用户设置。
 func syncFull(id string, env map[string]string) (string, []string, error) {
-	data, err := json.MarshalIndent(map[string]any{"env": env}, "", "  ")
+	raw, err := ReadRaw(id)
+	if err != nil {
+		return "", nil, err
+	}
+	data, err := mergeSettings(raw, env)
 	if err != nil {
 		return "", nil, fmt.Errorf(i18n.T("profile.serializeEnv"), err)
 	}
