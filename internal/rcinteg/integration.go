@@ -254,7 +254,12 @@ func writeManagedBlock(rcPath, snippet string) (action string, err error) {
 	}
 
 	hadMarker := strings.Contains(original, markerBegin)
-	composed := composeManaged(original, snippet)
+	// BOM 属于文件编码，不参与首行 marker 匹配，比较和写回时仍予保留。
+	content, hasBOM := strings.CutPrefix(original, string(utf8BOM))
+	composed := composeManaged(content, snippet)
+	if hasBOM {
+		composed = string(utf8BOM) + composed
+	}
 	if composed == original {
 		return ActionNoop, nil
 	}

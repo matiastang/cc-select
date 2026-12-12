@@ -674,3 +674,14 @@ func TestAtomicWriteRC_NoDoubleBOM(t *testing.T) {
 		t.Errorf("已有 BOM 不应重复，应只一个，got %d", c)
 	}
 }
+
+func TestWriteManagedBlock_PowerShellBOMAtFirstMarker(t *testing.T) {
+	rc := filepath.Join(t.TempDir(), "profile.ps1")
+	snippet := markerBegin + "\nccs\n" + markerEnd + "\n"
+	if _, err := writeManagedBlock(rc, snippet); err != nil {
+		t.Fatal(err)
+	}
+	if action, err := writeManagedBlock(rc, snippet); err != nil || action != ActionNoop {
+		t.Errorf("second install %q %v", action, err)
+	}
+}
