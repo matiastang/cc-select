@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -26,6 +27,8 @@ const KeychainPlaceholderPrefix = "$keychain:"
 // （~/.cc-select/profiles/<id>），故必须排除 /、\、空白等可造成路径穿越的字符。
 var validID = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
+var reservedID = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])([.]|$)`)
+
 // ValidateID 校验 provider ID 是否安全可用作目录名。
 // 仅允许 [A-Za-z0-9._-]，且拒绝 "." 与 ".."（它们能通过字符白名单却指向上级目录）。
 // 这是防路径穿越的唯一关口——所有写入/删除 profile 的入口都应先调用它。
@@ -36,7 +39,7 @@ func ValidateID(id string) error {
 	if id == "." || id == ".." {
 		return fmt.Errorf(i18n.T("errors.provider.invalidID"), id)
 	}
-	if !validID.MatchString(id) {
+	if !validID.MatchString(id) || strings.HasSuffix(id, ".") || reservedID.MatchString(id) {
 		return fmt.Errorf(i18n.T("errors.provider.invalidChars"), id)
 	}
 	return nil

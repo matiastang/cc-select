@@ -59,7 +59,7 @@ var addCmd = &cobra.Command{
 		if err := config.ValidateID(id); err != nil {
 			return err
 		}
-		if _, exists := a.Config.Providers[id]; exists {
+		if a.Config.HasID(id) {
 			return fmt.Errorf(i18n.T("cli.add.exists"), id, id)
 		}
 		r := bufio.NewReader(cmd.InOrStdin())

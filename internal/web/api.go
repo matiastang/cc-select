@@ -641,7 +641,7 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if _, exists := a.Config.Providers[in.ID]; exists {
+	if a.Config.HasID(in.ID) {
 		writeError(w, http.StatusConflict, "provider already exists")
 		return
 	}
