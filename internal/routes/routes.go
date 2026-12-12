@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/cc-select/cc-select/internal/filelock"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -139,18 +140,11 @@ func withLock(fn func() error) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return fmt.Errorf("routes: 创建目录失败: %w", err)
-	}
-	f, err := os.OpenFile(filepath.Join(filepath.Dir(p), ".routes.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	release, err := filelock.Acquire(filepath.Join(filepath.Dir(p), ".routes.lock"))
 	if err != nil {
-		return fmt.Errorf("routes: 打开锁文件失败: %w", err)
+		return err
 	}
-	defer f.Close()
-	if err := lockFile(f); err != nil {
-		return fmt.Errorf("routes: 加锁失败: %w", err)
-	}
-	defer func() { _ = unlockFile(f) }()
+	defer release()
 	return fn()
 }
 

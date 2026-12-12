@@ -89,18 +89,26 @@ func SyncProxy(id string, routerBaseURL string) (dir string, warnings []string, 
 	// 上抬真值（评审 #1）：本函数即将把 profile env 覆写为仅含代理 BASE_URL；
 	// 若 providers.json 尚无 env 而 profile 里存着真实 provider env（legacy 形态），
 	// 先抄进 providers.json——否则切回 Mode A/B 时真值永久丢失（往返污染）。
+	release, err := config.Lock()
+	if err != nil {
+		return "", nil, err
+	}
+	defer release()
 	if err := upliftLegacyEnv(id, routerBaseURL); err != nil {
 		return "", nil, err
 	}
-	env := map[string]string{"ANTHROPIC_BASE_URL": routerBaseURL}
-	// 模型计划的真值源是 providers.json 的 provider env（profile env 只有代理
-	// BASE_URL，绝不可据其派生——research D2）；load 失败 → 空 plan → 跳过注入（告警）。
-	plan := config.ModelPlan{}
-	if cfg, lerr := config.Load(); lerr == nil {
-		if p, ok := cfg.Providers[id]; ok {
-			plan = config.ModelPlanFromEnv(p.Env)
-		}
+	cfg, err := config.Load()
+	if err != nil {
+		return "", nil, err
 	}
+	return WriteProxy(id, routerBaseURL, cfg.Providers[id].Env)
+}
+
+// WriteProxy renders a pending declaration without reloading the old on-disk configuration.
+func WriteProxy(id, routerBaseURL string, source map[string]string) (string, []string, error) {
+	env := map[string]string{"ANTHROPIC_BASE_URL": routerBaseURL}
+	plan := config.ModelPlanFromEnv(source)
+	var warnings []string
 	if len(plan.Entries) == 0 {
 		warnings = append(warnings, i18n.T("profile.modelPlanUnavailable"))
 	}

@@ -17,6 +17,11 @@ var removeCmd = &cobra.Command{
 	Aliases: []string{"rm"},
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		release, err := config.Lock()
+		if err != nil {
+			return err
+		}
+		defer release()
 		a, err := app.New()
 		if err != nil {
 			return err

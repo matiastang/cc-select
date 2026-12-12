@@ -335,6 +335,17 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 	if len(missing) > 0 {
 		return fmt.Errorf(i18n.T("cli.add.requiredMissing"), id, presets.FormatMissing(missing))
 	}
+	release, err := config.Lock()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := a.Config.ReloadFor(id); err != nil {
+		return err
+	}
+	if a.Prefs, err = prefs.Load(); err != nil {
+		return err
+	}
 	if err := writeProvider(a, id, fl.name, env, providerMode, fl.preset, fl.apiFormat, fl.authField); err != nil {
 		return err
 	}

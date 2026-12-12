@@ -597,6 +597,19 @@ func (h *apiHandler) listProviders(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"providers": out})
 }
 
+func lockedApp() (*app.App, func(), error) {
+	release, err := config.Lock()
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := app.New()
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return a, release, nil
+}
+
 func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ID            string            `json:"id"`
@@ -636,11 +649,12 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer release()
 	if a.Config.HasID(in.ID) {
 		writeError(w, http.StatusConflict, "provider already exists")
 		return
@@ -716,11 +730,12 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer release()
 	if _, ok := a.Config.Providers[id]; !ok {
 		writeError(w, http.StatusNotFound, "provider not found")
 		return
@@ -753,11 +768,12 @@ func (h *apiHandler) deleteProvider(w http.ResponseWriter, _ *http.Request, id s
 		writeError(w, http.StatusBadRequest, "cannot delete built-in provider")
 		return
 	}
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer release()
 	if _, ok := a.Config.Providers[id]; !ok {
 		writeError(w, http.StatusNotFound, "provider not found")
 		return
@@ -1105,6 +1121,12 @@ func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
+		release, err := config.Lock()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		defer release()
 		pr, err := prefs.Load()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
