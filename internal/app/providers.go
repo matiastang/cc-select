@@ -2,21 +2,29 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/router"
-	"os"
 )
 
 // SaveProvider is shared by CLI and HTTP writers holding config.Lock.
 // Render the profile before publishing metadata. Restore its prior contents on commit failure.
 func (a *App) SaveProvider(p config.Provider, raw []byte) error {
-	old, err := profile.ReadRaw(p.ID)
+	mode := prefs.ResolveMode("", p.IsolationMode, a.Prefs.IsolationMode)
+	p.ProfileMode = mode
+	dir, err := profile.RuntimeDir(p.ID, mode, "")
 	if err != nil {
 		return err
 	}
-	mode := prefs.ResolveMode("", p.IsolationMode, a.Prefs.IsolationMode)
+	path := filepath.Join(dir, "settings.json")
+	old, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if mode == prefs.ModeFull && len(raw) > 0 {
 		_, err = profile.EnsureRaw(p.ID, raw)
 	} else {
@@ -39,12 +47,7 @@ func (a *App) SaveProvider(p config.Provider, raw []byte) error {
 		return err
 	}
 	if old != nil {
-		_, rollback := profile.EnsureRaw(p.ID, old)
-		return errors.Join(err, rollback)
-	}
-	path, pathErr := profile.Path(p.ID)
-	if pathErr != nil {
-		return errors.Join(err, pathErr)
+		return errors.Join(err, profile.RestoreSettings(dir, old))
 	}
 	return errors.Join(err, os.Remove(path))
 }

@@ -51,10 +51,7 @@ func TestUse_ProxyMode_EmissionAndProfile(t *testing.T) {
 		}
 	}
 	// profile：env 仅含恒定 BASE_URL（指向 ensure 返回的 addr）。
-	env, err := profile.ReadEnv("glm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	env := emittedEnv(t, out)
 	if len(env) != 1 || env["ANTHROPIC_BASE_URL"] != "http://127.0.0.1:48270" {
 		t.Errorf("profile env 应仅含代理 BASE_URL: %+v", env)
 	}
@@ -135,21 +132,20 @@ func TestUse_ProxyThenSettingsOnly_RestoresProviderEnv(t *testing.T) {
 	})
 
 	// 进 proxy：profile env 被替换为代理 BASE_URL（真值上抬进 providers.json）。
-	if _, _, err := execRoot(t, "", "use", "glm", "--mode", "proxy", "--shell", "zsh"); err != nil {
+	out, _, err := execRoot(t, "", "use", "glm", "--mode", "proxy", "--shell", "zsh")
+	if err != nil {
 		t.Fatalf("use proxy: %v", err)
 	}
-	if env, _ := profile.ReadEnv("glm"); env["ANTHROPIC_BASE_URL"] != "http://127.0.0.1:48270" {
+	if env := emittedEnv(t, out); env["ANTHROPIC_BASE_URL"] != "http://127.0.0.1:48270" {
 		t.Fatalf("proxy profile 应指向代理: %+v", env)
 	}
 
 	// 切回 Mode B：profile env 应恢复为 provider 真值（评审 #1 往返污染修复）。
-	if _, _, err := execRoot(t, "", "use", "glm", "--mode", "settings-only", "--shell", "zsh"); err != nil {
+	out, _, err = execRoot(t, "", "use", "glm", "--mode", "settings-only", "--shell", "zsh")
+	if err != nil {
 		t.Fatalf("use settings-only: %v", err)
 	}
-	env, err := profile.ReadEnv("glm")
-	if err != nil {
-		t.Fatal(err)
-	}
+	env := emittedEnv(t, out)
 	if env["ANTHROPIC_BASE_URL"] != "https://glm.api" || env["ANTHROPIC_AUTH_TOKEN"] != "sk-real" {
 		t.Errorf("切回 Mode B 应恢复 provider env，而非残留代理 BASE_URL: %+v", env)
 	}

@@ -68,7 +68,11 @@ func Sync(id string, env map[string]string, mode prefs.Mode) (dir string, warnin
 	default: // ModeSettingsOnly
 		// Mode B：env 即 provider env，据其派生模型计划（research D2）；
 		// withModel=false——ANTHROPIC_MODEL env 优先级高于 model 设置，无需注入。
-		return syncSettingsOnly(id, env, &warnings, config.ModelPlanFromEnv(env), false)
+		d, err := RuntimeDir(id, prefs.ModeSettingsOnly, "")
+		if err != nil {
+			return "", nil, err
+		}
+		return syncSettingsOnly(d, env, &warnings, config.ModelPlanFromEnv(env), false)
 	}
 }
 
@@ -82,7 +86,10 @@ func Sync(id string, env map[string]string, mode prefs.Mode) (dir string, warnin
 //
 // 其余行为（全局非 env 字段合并、共享链接自愈）与 Mode B 完全一致。
 // 官方 provider 返回 ("", nil, nil)（无 profile，Mode P 不适用官方，D2）。
-func SyncProxy(id string, routerBaseURL string) (dir string, warnings []string, err error) {
+func SyncProxy(id, routerBaseURL string) (string, []string, error) {
+	return SyncTerminal(id, routerBaseURL, "")
+}
+func SyncTerminal(id, routerBaseURL, tid string) (dir string, warnings []string, err error) {
 	if id == config.OfficialProviderID {
 		return "", nil, nil
 	}
@@ -101,18 +108,22 @@ func SyncProxy(id string, routerBaseURL string) (dir string, warnings []string, 
 	if err != nil {
 		return "", nil, err
 	}
-	return WriteProxy(id, routerBaseURL, cfg.Providers[id].Env)
+	return WriteProxy(id, routerBaseURL, cfg.Providers[id].Env, tid)
 }
 
 // WriteProxy renders a pending declaration without reloading the old on-disk configuration.
-func WriteProxy(id, routerBaseURL string, source map[string]string) (string, []string, error) {
+func WriteProxy(id, routerBaseURL string, source map[string]string, tid string) (string, []string, error) {
 	env := map[string]string{"ANTHROPIC_BASE_URL": routerBaseURL}
 	plan := config.ModelPlanFromEnv(source)
 	var warnings []string
 	if len(plan.Entries) == 0 {
 		warnings = append(warnings, i18n.T("profile.modelPlanUnavailable"))
 	}
-	return syncSettingsOnly(id, env, &warnings, plan, true)
+	d, err := RuntimeDir(id, prefs.ModeProxy, tid)
+	if err != nil {
+		return "", nil, err
+	}
+	return syncSettingsOnly(d, env, &warnings, plan, true)
 }
 
 // upliftLegacyEnv 把仅存在于 profile settings.json 的 provider env 上抬进
@@ -151,7 +162,11 @@ func upliftLegacyEnv(id, routerBaseURL string) error {
 
 // syncFull 只替换 env 和工具管理的模型选项，保留用户设置。
 func syncFull(id string, env map[string]string) (string, []string, error) {
-	raw, err := ReadRaw(id)
+	d, err := Dir(id)
+	if err != nil {
+		return "", nil, err
+	}
+	raw, err := readSettings(filepath.Join(d, "settings.json"))
 	if err != nil {
 		return "", nil, err
 	}
@@ -179,7 +194,7 @@ func syncFull(id string, env map[string]string) (string, []string, error) {
 // 收尾注入（002 model-picker-sync）。plan/withModel 由调用方按模式给出：
 // Mode B 据 env 派生、withModel=false；Mode P（SyncProxy）据 providers.json 真值派生、
 // withModel=true（注入 model=<主模型>，research D8）。空 plan → 零注入（INV-5）。
-func syncSettingsOnly(id string, env map[string]string, warnings *[]string, plan config.ModelPlan, withModel bool) (string, []string, error) {
+func syncSettingsOnly(dir string, env map[string]string, warnings *[]string, plan config.ModelPlan, withModel bool) (string, []string, error) {
 	home, err := ClaudeHome()
 	if err != nil {
 		return "", nil, fmt.Errorf(i18n.T("profile.locateClaudeHome"), err)
@@ -199,7 +214,7 @@ func syncSettingsOnly(id string, env map[string]string, warnings *[]string, plan
 		*warnings = append(*warnings, ierr.Error())
 	}
 
-	dir, err := EnsureRaw(id, merged) // 创建目录 + 原子写合并后的 settings.json
+	_, err = writeSettings(dir, merged) // 创建目录 + 原子写合并后的 settings.json
 	if err != nil {
 		return "", nil, err
 	}

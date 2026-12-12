@@ -52,6 +52,8 @@ func ValidateID(id string) error {
 // PresetID/APIFormat/AuthField 记录创建/编辑时使用的 preset 与高级选项，便于回填；
 // 空串表示自定义配置或未设置，不影响 profile 生效逻辑。
 type Provider struct {
+	// ProfileMode records the last saved layout, independent of one-off activations.
+	ProfileMode   prefs.Mode        `json:"profileMode,omitempty"`
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
 	Env           map[string]string `json:"env,omitempty"`

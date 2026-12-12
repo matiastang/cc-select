@@ -67,7 +67,8 @@ func runUse(cmd *cobra.Command, args []string) error {
 	if len(useEnv) == 0 {
 		useEnv = nil
 	}
-	if _, warnings, serr := profile.Sync(target.ID, useEnv, mode); serr != nil {
+	dir, warnings, serr := profile.Sync(target.ID, useEnv, mode)
+	if serr != nil {
 		return serr
 	} else {
 		for _, w := range warnings {
@@ -85,7 +86,7 @@ func runUse(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	changes := switcher.Plan(target)
+	changes := withConfigDir(switcher.Plan(target), dir)
 	if tid := os.Getenv(config.TerminalIDVar); routes.ValidateTID(tid) {
 		changes = append(changes, shell.Change{Op: shell.OpUnset, Name: config.TerminalIDVar})
 		if os.Getenv(config.AuthTokenVar) == tid {
@@ -138,7 +139,8 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 		return fmt.Errorf(i18n.T("cli.route.badTID"), tid)
 	}
 
-	if _, warnings, serr := profile.SyncProxy(target.ID, "http://"+addr); serr != nil {
+	dir, warnings, serr := profile.SyncTerminal(target.ID, "http://"+addr, tid)
+	if serr != nil {
 		return serr
 	} else {
 		for _, w := range warnings {
@@ -149,7 +151,7 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 	if err := routes.Set(tid, target.ID); err != nil {
 		return err
 	}
-	changes := switcher.PlanProxy(target, tid)
+	changes := withConfigDir(switcher.PlanProxy(target, tid), dir)
 	out := emitter.Emit(changes)
 
 	fmt.Fprint(cmd.OutOrStdout(), out)
@@ -161,4 +163,13 @@ func runUseProxy(cmd *cobra.Command, target config.Provider) error {
 // 官方 provider 始终返回当前语言的翻译。
 func displayName(p config.Provider) string {
 	return p.DisplayName()
+}
+
+func withConfigDir(changes []shell.Change, dir string) []shell.Change {
+	for i, c := range changes {
+		if c.Op == shell.OpSet && c.Name == profile.ConfigVar {
+			changes[i].Value = dir
+		}
+	}
+	return changes
 }
