@@ -23,7 +23,7 @@ func defaultInstallDirs() []string {
 		}
 	}
 	if base == "" {
-		return []string{filepath.Join(os.TempDir(), "cc-select-install")}
+		return nil // 无法定位用户目录时禁止从临时目录安装或探测 CLI。
 	}
 	return []string{filepath.Join(base, "Programs", "cc-select")}
 }

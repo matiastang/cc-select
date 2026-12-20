@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/cc-select/cc-select/internal/i18n"
 )
@@ -31,6 +32,22 @@ func Load() (*Config, error) {
 	}
 	if c.Providers == nil {
 		c.Providers = map[string]Provider{}
+	}
+	seen := map[string]string{}
+	for id, p := range c.Providers {
+		if err := ValidateID(id); err != nil {
+			return nil, err
+		}
+		if p.ID != "" && p.ID != id {
+			return nil, fmt.Errorf("provider %q has inconsistent id %q", id, p.ID)
+		}
+		key := strings.ToLower(id)
+		if prev, ok := seen[key]; ok {
+			return nil, fmt.Errorf("conflicting provider IDs %q and %q", prev, id)
+		}
+		seen[key] = id
+		p.ID = id
+		c.Providers[id] = p
 	}
 	return &c, nil
 }
@@ -88,4 +105,14 @@ func (c *Config) Provider(id string) (Provider, error) {
 		return Provider{}, fmt.Errorf(i18n.T("errors.provider.notFound"), id)
 	}
 	return p, nil
+}
+
+// HasID reserves the same profile name on all supported file systems.
+func (c *Config) HasID(id string) bool {
+	for key := range c.Providers {
+		if strings.EqualFold(id, key) {
+			return true
+		}
+	}
+	return false
 }

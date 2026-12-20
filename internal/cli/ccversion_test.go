@@ -3,7 +3,6 @@ package cli
 import (
 	"testing"
 
-	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/profile"
 )
 
@@ -43,7 +42,7 @@ func TestUse_PickerUpgradeProbeGatedOnPlan(t *testing.T) {
 	defer func() { warnIfPickerUnsupported = orig }()
 
 	// bare 无 profile 会拒绝 use——先建最小 profile。
-	if _, _, err := profile.Sync("bare", map[string]string{"ANTHROPIC_BASE_URL": "https://bare.example.com"}, prefs.ModeSettingsOnly); err != nil {
+	if _, err := profile.Ensure("bare", map[string]string{"ANTHROPIC_BASE_URL": "https://bare.example.com"}); err != nil {
 		t.Fatalf("sync bare: %v", err)
 	}
 

@@ -41,7 +41,7 @@ func SyncProfile(id string, env map[string]string, mode prefs.Mode) (dir string,
 		if aerr != nil {
 			return "", nil, aerr
 		}
-		return profile.SyncProxy(id, "http://"+addr)
+		return profile.WriteProxy(id, "http://"+addr, env, "")
 	}
 	return profile.Sync(id, env, mode)
 }

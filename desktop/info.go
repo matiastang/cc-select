@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -99,7 +100,7 @@ func (a *desktopAPI) handleInfo(w http.ResponseWriter, r *http.Request) {
 		dto.Cli = cliInfoDTO{
 			InstalledPath:    &path,
 			InstalledVersion: &ver,
-			UpdateAvailable:  ver != a.EmbeddedCliVersion,
+			UpdateAvailable:  ver != strings.TrimPrefix(a.EmbeddedCliVersion, "v"),
 		}
 	}
 	writeJSONBody(w, http.StatusOK, dto)

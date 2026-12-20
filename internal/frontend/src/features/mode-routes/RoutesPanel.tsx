@@ -18,7 +18,7 @@ type RoutesState = {
 export function RoutesPanel() {
   const { t } = useTranslation("providers");
   const [state, setState] = useState<RoutesState | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -33,7 +33,7 @@ export function RoutesPanel() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load().finally(() => setBusy(false));
   }, [load]);
 
   const ensure = async () => {
@@ -43,8 +43,11 @@ export function RoutesPanel() {
       if (!r.ok) {
         const j = (await r.json().catch(() => ({}))) as { error?: string };
         setError(j.error || t("routes.ensureFailed"));
+        return;
       }
       await load();
+    } catch (e) {
+      setError(String(e));
     } finally {
       setBusy(false);
     }

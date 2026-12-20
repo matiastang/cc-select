@@ -33,16 +33,26 @@ func ModelRewrite(next http.Handler) http.Handler {
 
 		// 体积上限（评审 #7）：超限的巨型 body 原样透传不改写（防内存放大）。
 		const maxRewriteBody = 32 << 20 // 32 MiB——远大于正常 Messages 请求
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxRewriteBody+1))
-		_ = r.Body.Close()
-		if err != nil {
+		if r.ContentLength > maxRewriteBody {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if len(body) > maxRewriteBody {
-			passBody(w, r, next, body)
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxRewriteBody+1))
+		if err != nil {
+			_ = r.Body.Close()
+			http.Error(w, "failed to read request body", http.StatusBadRequest)
 			return
 		}
+		if len(body) > maxRewriteBody {
+			// 未知长度流只预读了前缀，拼接未消费的尾部并保留原流的 Close。
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
+			next.ServeHTTP(w, r)
+			return
+		}
+		_ = r.Body.Close()
 
 		// 解析失败（含非 object JSON）→ 原样透传。
 		var obj map[string]any
@@ -58,7 +68,7 @@ func ModelRewrite(next http.Handler) http.Handler {
 			return
 		}
 
-		target, rewrite := resolveTargetModel(entry.Provider, reqModel)
+		target, rewrite := resolveTargetModel(entry, reqModel)
 		if !rewrite {
 			passBody(w, r, next, body)
 			return
@@ -93,8 +103,8 @@ func passBody(w http.ResponseWriter, r *http.Request, next http.Handler, body []
 //
 // 清单精确匹配优先于子串分类：provider id 恰含 "sonnet" 之类子串时不得误判。
 // 槽位数据经 config.ModelPlanFromEnv 派生——与 /model 注入清单严格同源。
-func resolveTargetModel(providerID, reqModel string) (string, bool) {
-	env, err := providerEnvFor(providerID)
+func resolveTargetModel(entry requestRoute, reqModel string) (string, bool) {
+	env, err := entry.env()
 	if err != nil {
 		return "", false
 	}

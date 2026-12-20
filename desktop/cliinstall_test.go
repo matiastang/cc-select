@@ -213,3 +213,72 @@ func TestCliInstall_PermissionDeniedAllDirs(t *testing.T) {
 		t.Fatalf("permission 冲突必须带平台指引 hint")
 	}
 }
+
+func TestParseOurVersionFormats(t *testing.T) {
+	for input, want := range map[string]string{
+		"cc-select 0.1.4": "0.1.4", "cc-select v0.1.4": "0.1.4", "cc-select dev": "dev",
+		"cc-select v0.1.4-3-gabcd123-dirty": "0.1.4-3-gabcd123-dirty",
+		"cc-select 914ef96":                 "914ef96", "cc-select version": "", "cc-select v": "", "external v1.0.0": "",
+	} {
+		got, ok := parseOurVersion(input)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q: got %q, %t", input, got, ok)
+		}
+	}
+}
+
+func TestCliInstall_MissingNestedDirAndUnlistedExternal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fixture avoids updating registry")
+	}
+	withLookPath(t, t.TempDir())
+	dir := filepath.Join(t.TempDir(), "Programs", "cc-select")
+	opts := installOptions{TargetDirs: []string{dir}, EmbeddedVersion: "0.1.4", ExtractEmbedded: embedScript("0.1.4")}
+	if res, conflict, err := installEmbeddedCLI(opts); err != nil || conflict != nil || res.Action != "installed" {
+		t.Errorf("new dir: %+v %+v %v", res, conflict, err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, cliFileName())
+	if err := os.WriteFile(path, []byte("external"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	_, conflict, err := installEmbeddedCLI(opts)
+	got, _ := os.ReadFile(path)
+	if err != nil || conflict == nil || conflict.Kind != conflictExternal || string(got) != "external" {
+		t.Fatalf("conflict=%+v err=%v contents=%s", conflict, err, got)
+	}
+}
+
+func TestDesktopInstalledOutsideCurrentPATH(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fake CLI fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("CC_SELECT_INSTALL_DIR", dir)
+	withLookPath(t, t.TempDir())
+	dest := writeFakeCLI(t, dir, "0.1.4")
+	p, v, found := (pathCliDetector{}).Detect()
+	if !found || p != dest || v != "0.1.4" {
+		t.Errorf("path=%q version=%q found=%v", p, v, found)
+	}
+}
+
+func TestDesktopRejectsUntrustedFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fake CLI fixture")
+	}
+	dir := t.TempDir()
+	withLookPath(t, t.TempDir())
+	t.Setenv("CC_SELECT_INSTALL_DIR", dir)
+	if err := os.Symlink(writeFakeCLI(t, t.TempDir(), "0.1.4"), filepath.Join(dir, "cc-select")); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := resolveDesktopCLI(); err == nil {
+		t.Errorf("unexpected link: %s", p)
+	}
+	if _, _, found := (pathCliDetector{}).Detect(); found {
+		t.Fatal("unexpected link")
+	}
+}

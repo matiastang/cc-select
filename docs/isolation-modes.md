@@ -405,7 +405,7 @@ Mode A/B 的切换都发生在 claude **启动前**（改 env/profile）。R9 �
 │   （经 profile settings.json 注入，      │   tid → provider，每请求重读
 │    借 Mode B 整体替换屏蔽全局污染）      │
 └─ ANTHROPIC_AUTH_TOKEN = $CC_SELECT_TID   └─ 真 token 只存 daemon 内存
-    （shell 守卫式注入，每 shell 一次；       （keychain 解析+缓存）
+    （shell 守卫式注入，每 shell 一次；       （按请求解析 keychain）
      伪 token 即终端身份）
 ```
 
@@ -413,7 +413,7 @@ Mode A/B 的切换都发生在 claude **启动前**（改 env/profile）。R9 �
 - **终端隔离** = 每 shell 一个 TID，路由表按 TID 分流（SC-003 自动化：双终端交叉切 10 轮零串扰）。
 - **model 改写**：切换后 claude 仍发旧 model id，daemon 按 provider 的 `ANTHROPIC_MODEL` 改写请求体（v1 已知简化：统一映射主模型）。
 - **daemon 生命周期**：按需拉起（`use`/`route`/GUI ensure 自动；崩溃自愈后无需重启会话）；状态文件 `router.json` 恒定 addr（换端口=运行中会话全体失联）。
-- **密钥**：启用 Mode P 时明文 token 迁 keychain（`$keychain:` 占位），profile settings.json 不含任何密钥。
+- **密钥**：钥匙串需显式开启。代理运行设置不含供应商密钥，直连运行设置仍需真实密钥。
 
 ### 10.3 使用
 
@@ -443,3 +443,7 @@ Mode P 下 Claude Code 的 `/model` 默认只显示内置 Anthropic 目录（含
 - **已知限制**：`model` 是 CC 启动期键（不热重载）——热切后本会话「当前模型」标记保持旧值，直至用户在 `/model` 选择或重启（列表刷新不受影响）。
 
 → 详见 [specs/002](../specs/002-model-picker-sync/)（spec / contracts / research D1–D9）与 [acceptance-tests AC17](./acceptance-tests.md#ac17-claude-code-内查看并切换真实模型r10model-picker-sync)。
+
+## 11. v0.1.4 运行目录与失败语义
+
+Full 沿用原有供应商目录及真实文件。共享模式使用单独目录，代理按供应商和终端身份派生运行目录。热切只更新当前代理终端的模型菜单。若指定其他终端的 ID，仅修改该终端的路由。Shell 安装沿用原受管区块。若旧桌面版把 GUI 路径写进区块，使用新版桌面壳重新安装或从 CLI 重新生成并替换该区块。

@@ -1,7 +1,7 @@
 // forward.go 是转发内核（specs/001 contracts/router-http.md §2）：
 //
 // 每笔已鉴权请求按「当前路由表条目 → provider env（keychain 占位解析）」转发：
-//   - 剥离入站 Authorization（伪 token），注入真实凭证——
+//   - 剥离入站 Authorization 和 x-api-key，注入真实凭证——
 //     ANTHROPIC_AUTH_TOKEN → `Authorization: Bearer`；ANTHROPIC_API_KEY → `x-api-key`；
 //   - 路径/查询/请求体原样透传；
 //   - SSE 流式响应即时 flush（FlushInterval 立即）；
@@ -18,7 +18,7 @@ import (
 	"github.com/cc-select/cc-select/internal/config"
 )
 
-// EnvResolver 解析 provider env 值（$keychain: 占位 → 真值；T012 的 resolve.go 实现带内存缓存）。
+// EnvResolver 解析 provider env 值（$keychain: 占位 → 真值）。
 type EnvResolver interface {
 	Resolve(value string) (string, error)
 }
@@ -40,7 +40,7 @@ func NewForward(resolver EnvResolver) http.Handler {
 			return
 		}
 
-		rawEnv, err := providerEnvFor(entry.Provider)
+		rawEnv, err := entry.env()
 		if err != nil {
 			gatewayError(w, fmt.Sprintf("route points to provider %q which no longer exists; re-run `ccs use` or `cc-select route switch`", entry.Provider))
 			return
@@ -74,6 +74,7 @@ func NewForward(resolver EnvResolver) http.Handler {
 				pr.Out.Host = upstream.Host
 				// 剥离伪 token，注入真实凭证（两者可并存，随 provider 配置）。
 				pr.Out.Header.Del("Authorization")
+				pr.Out.Header.Del("x-api-key")
 				if tok := env[config.AuthTokenVar]; tok != "" {
 					pr.Out.Header.Set("Authorization", "Bearer "+tok)
 				}

@@ -21,6 +21,7 @@ type fakeUpdater struct {
 	release *updater.Release
 	checkIn error
 	instErr error
+	started chan struct{}
 	block   chan struct{} // 非nil时 DownloadAndInstall 阻塞直到关闭
 	instN   int
 }
@@ -30,6 +31,9 @@ func (f *fakeUpdater) Check(context.Context) (*updater.Release, error) {
 }
 func (f *fakeUpdater) DownloadAndInstall(context.Context) error {
 	f.instN++
+	if f.started != nil {
+		close(f.started)
+	}
 	if f.block != nil {
 		<-f.block
 	}
@@ -112,15 +116,17 @@ func TestUpdateBridge_InstallSuccess(t *testing.T) {
 }
 
 func TestUpdateBridge_InstallLocked409(t *testing.T) {
-	f := &fakeUpdater{block: make(chan struct{})}
-	defer close(f.block)
+	f := &fakeUpdater{started: make(chan struct{}), block: make(chan struct{})}
 	h := newUpdateBridge("0.1.0", f)
-	go func() { _ = doReq(h, http.MethodPost, "/api/v1/update") }()
-	// 等第一个请求确实进入安装（阻塞中）再发第二个。
-	for i := 0; i < 100 && f.instN == 0; i++ {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if f.instN == 0 {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = doReq(h, http.MethodPost, "/api/v1/update")
+	}()
+	defer func() { close(f.block); <-done }()
+	select {
+	case <-f.started:
+	case <-time.After(3 * time.Second):
 		t.Fatal("第一个安装请求未进入 DownloadAndInstall")
 	}
 	rec2 := doReq(h, http.MethodPost, "/api/v1/update")

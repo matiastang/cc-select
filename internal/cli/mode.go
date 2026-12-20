@@ -37,8 +37,7 @@ var modeCmd = &cobra.Command{
 		if !m.Valid() || m == "" {
 			return fmt.Errorf(i18n.T("cli.mode.invalid"), args[0])
 		}
-		pr.IsolationMode = m
-		if err := prefs.Save(pr); err != nil {
+		if err := config.UpdatePrefs(func(pr *prefs.Prefs) { pr.IsolationMode = m }); err != nil {
 			return err
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), i18n.T("cli.mode.set", m))

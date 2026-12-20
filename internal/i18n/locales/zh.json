@@ -23,7 +23,7 @@
       "short": "切换当前 shell 到指定 provider（输出供 eval 的 shell 语句）",
       "long": "切换当前终端到指定 provider。\n\n机制：ccs use X 导出 CLAUDE_CONFIG_DIR 指向 X 的独立配置目录，claude 启动时读该目录的 settings.json（含 X 的 env），从而走 X 服务商。官方 provider（claude-official）则 unset CLAUDE_CONFIG_DIR，回默认 ~/.claude。\n\n直接调用 cc-select use <provider> 只会打印语句；要生效需：\n  eval \"$(cc-select use <provider>)\"\n或通过别名：ccs use <provider>",
       "shellFlag": "目标 shell 语法（zsh/bash/powershell），默认自动检测",
-      "modeFlag": "一次性隔离模式（settings-only|full），仅本次、不落盘",
+      "modeFlag": "一次性隔离模式（settings-only|full|proxy），仅本次、不落盘",
       "switched": "→ 已切换到 %s（%s）。新终端将继承此环境。",
       "pickerUpgradeWarning": "提示：Claude Code 版本低于 2.1.242 时不支持 /model 自定义模型列表（modelPicker），建议升级以启用「真实模型显示与切换」。",
       "warningPrefix": "⚠ ",
@@ -36,13 +36,13 @@
       "apiKeyFlag": "API key（根据 preset 写入 ANTHROPIC_AUTH_TOKEN 或 ANTHROPIC_API_KEY；明文传入；交互模式可省略，从终端安全读取）",
       "modelFlag": "ANTHROPIC_MODEL",
       "baseURLFlag": "ANTHROPIC_BASE_URL",
-      "modeFlag": "该 provider 的隔离模式覆盖（settings-only|full|default=继承全局）",
+      "modeFlag": "该 provider 的隔离模式覆盖（settings-only|full|proxy|default=继承全局）",
       "presetFlag": "内置供应商 preset（如 deepseek、zhipu-glm、kimi、openrouter、custom）；省略则进入交互选择",
       "apiFormatFlag": "API 格式覆盖（anthropic|openai_chat|openai_responses|gemini_native）；高级选项",
       "authFieldFlag": "认证字段覆盖（ANTHROPIC_AUTH_TOKEN|ANTHROPIC_API_KEY）；高级选项",
       "fieldFlag": "覆盖任意 env 字段（KEY=VALUE），可多次指定",
       "exists": "provider %q 已存在，用 cc-select edit %s 修改",
-      "modeInvalid": "无效 --mode %q（可选：settings-only | full | default）",
+      "modeInvalid": "无效 --mode %q（可选：settings-only | full | proxy | default）",
       "unknownPreset": "未知 preset %q；省略 --preset 可查看列表",
       "presetPrompt": "可用供应商 preset（输入编号或 preset id，留空=自定义）：",
       "presetChoice": "Preset",
@@ -87,7 +87,7 @@
       "long": "查看或设置 cc-select 的全局隔离模式（写入 ~/.cc-select/prefs.json）。\n\n  cc-select mode                 查看当前全局模式\n  cc-select mode settings-only   Mode B（默认）：仅 settings.json 隔离，其余内容共享\n  cc-select mode full            Mode A：整目录隔离\n\n单个 provider 可用  cc-select edit <id> --mode ...   做 per-provider 覆盖；\n本次一次性切换可用  cc-select use  <id> --mode ...   （不落盘）。\n优先级：一次性 > provider > 全局 > 默认(Mode B)。",
       "current": "全局隔离模式: %s",
       "defaultHint": "（未显式设置，使用默认 %s）",
-      "invalid": "无效模式 %q（可选：settings-only | full）",
+      "invalid": "无效模式 %q（可选：settings-only | full | proxy）",
       "set": "✓ 全局隔离模式设为 %s",
       "migrated": "已将 %d 条敏感值迁入 keychain",
       "migrateFailed": "迁移失败："
@@ -237,6 +237,7 @@
       "unsupported": "不支持的 shell: %q"
     },
     "rcinteg": {
+      "invalidMarkers": "cc-select 集成标记未配对或存在嵌套。请修复启动脚本再安装。",
       "locateExe": "定位 cc-select 可执行文件: %w",
       "unsupportedShell": "%s 暂不支持一键安装，请使用 zsh / bash / PowerShell",
       "homeDir": "无法定位用户目录，请手动添加以下内容",
@@ -305,6 +306,7 @@
     "createSymlink": "创建符号链接 %s（需开发者模式/管理员）"
   },
   "desktop": {
+    "cliRequired": "请先在桌面设置中安装 cc-select CLI。",
     "tray": {
       "noProviders": "尚无 provider（打开应用配置）",
       "copyHeader": "复制切换命令",

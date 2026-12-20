@@ -3,21 +3,27 @@ package router
 
 import (
 	"context"
+	"sync"
 
 	"github.com/cc-select/cc-select/internal/routes"
 )
 
 type entryCtxKey struct{}
 
-// withEntry 把命中的路由条目挂进请求上下文。
-func withEntry(ctx context.Context, e routes.Entry) context.Context {
-	return context.WithValue(ctx, entryCtxKey{}, e)
+// requestRoute 仅在当前请求内共享配置快照。env 返回的 map 只读，下一请求会重新读取。
+type requestRoute struct {
+	routes.Entry
+	env func() (map[string]string, error)
 }
 
-// entryFrom 取出请求对应的路由条目；不存在返回零值（仅理论可能：未经 auth 中间件）。
-func entryFrom(ctx context.Context) routes.Entry {
-	if e, ok := ctx.Value(entryCtxKey{}).(routes.Entry); ok {
-		return e
-	}
-	return routes.Entry{}
+func withEntry(ctx context.Context, e routes.Entry) context.Context {
+	return context.WithValue(ctx, entryCtxKey{}, requestRoute{
+		Entry: e,
+		env:   sync.OnceValues(func() (map[string]string, error) { return providerEnvFor(e.Provider) }),
+	})
+}
+
+func entryFrom(ctx context.Context) requestRoute {
+	entry, _ := ctx.Value(entryCtxKey{}).(requestRoute)
+	return entry
 }

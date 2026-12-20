@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -235,6 +236,11 @@ func BuildEnv(presetID, apiKey string, overrides map[string]string) (map[string]
 		return nil, nil, fmt.Errorf("preset not found: %s", presetID)
 	}
 	env := Apply(p, overrides)
+	delete(env, "_auth_field")
+	delete(env, "_api_format")
+	if err := switchAuthField(&p, env, AuthField(overrides["_auth_field"])); err != nil {
+		return nil, nil, err
+	}
 	provided := make(map[string]string, len(overrides)+1)
 	for k, v := range overrides {
 		provided[k] = v
@@ -247,4 +253,29 @@ func BuildEnv(presetID, apiKey string, overrides map[string]string) (map[string]
 	expanded, _ := Expand(env, provided)
 	missing := RequiredMissing(p, expanded)
 	return expanded, missing, nil
+}
+
+// switchAuthField 同步模板必填字段与运行时认证。共享模板只读，不能直接改原切片。
+func switchAuthField(p *Preset, env map[string]string, field AuthField) error {
+	if field == "" || p.OAuth {
+		return nil
+	}
+	if field != AuthFieldAuthToken && field != AuthFieldAPIKey {
+		return fmt.Errorf("unsupported authentication field %q", field)
+	}
+	if field == AuthFieldAuthToken {
+		delete(env, string(AuthFieldAPIKey))
+	} else {
+		delete(env, string(AuthFieldAuthToken))
+	}
+	if field != p.AuthField {
+		p.RequiredVars = slices.Clone(p.RequiredVars)
+		for i, key := range p.RequiredVars {
+			if key == string(p.AuthField) {
+				p.RequiredVars[i] = string(field)
+			}
+		}
+		p.AuthField = field
+	}
+	return nil
 }

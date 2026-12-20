@@ -15,8 +15,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/i18n"
@@ -53,9 +55,11 @@ func Sync(id string, env map[string]string, mode prefs.Mode) (dir string, warnin
 	}
 
 	// 非 proxy 模式：claude 直读 profile settings.json，$keychain: 占位对它无意义，
-	// 写入前解析为真值（Mode P→B 往返可用性的必要环节；失败降级保留占位并告警）。
+	// 写入前解析为真值。读取失败时保留旧运行配置。
 	env, warns := resolvePlaceholders(env)
-	warnings = append(warnings, warns...)
+	if len(warns) > 0 {
+		return "", nil, errors.New(strings.Join(warns, ", "))
+	}
 
 	switch mode {
 	case prefs.ModeFull:
@@ -67,7 +71,11 @@ func Sync(id string, env map[string]string, mode prefs.Mode) (dir string, warnin
 	default: // ModeSettingsOnly
 		// Mode B：env 即 provider env，据其派生模型计划（research D2）；
 		// withModel=false——ANTHROPIC_MODEL env 优先级高于 model 设置，无需注入。
-		return syncSettingsOnly(id, env, &warnings, config.ModelPlanFromEnv(env), false)
+		d, err := RuntimeDir(id, prefs.ModeSettingsOnly, "")
+		if err != nil {
+			return "", nil, err
+		}
+		return syncSettingsOnly(d, env, &warnings, config.ModelPlanFromEnv(env), false)
 	}
 }
 
@@ -81,56 +89,91 @@ func Sync(id string, env map[string]string, mode prefs.Mode) (dir string, warnin
 //
 // 其余行为（全局非 env 字段合并、共享链接自愈）与 Mode B 完全一致。
 // 官方 provider 返回 ("", nil, nil)（无 profile，Mode P 不适用官方，D2）。
-func SyncProxy(id string, routerBaseURL string) (dir string, warnings []string, err error) {
+func SyncProxy(id, routerBaseURL string) (string, []string, error) {
+	return SyncTerminal(id, routerBaseURL, "")
+}
+func SyncTerminal(id, routerBaseURL, tid string) (dir string, warnings []string, err error) {
 	if id == config.OfficialProviderID {
 		return "", nil, nil
 	}
 	// 上抬真值（评审 #1）：本函数即将把 profile env 覆写为仅含代理 BASE_URL；
 	// 若 providers.json 尚无 env 而 profile 里存着真实 provider env（legacy 形态），
 	// 先抄进 providers.json——否则切回 Mode A/B 时真值永久丢失（往返污染）。
-	upliftLegacyEnv(id, routerBaseURL)
-	env := map[string]string{"ANTHROPIC_BASE_URL": routerBaseURL}
-	// 模型计划的真值源是 providers.json 的 provider env（profile env 只有代理
-	// BASE_URL，绝不可据其派生——research D2）；load 失败 → 空 plan → 跳过注入（告警）。
-	plan := config.ModelPlan{}
-	if cfg, lerr := config.Load(); lerr == nil {
-		if p, ok := cfg.Providers[id]; ok {
-			plan = config.ModelPlanFromEnv(p.Env)
-		}
+	release, err := config.Lock()
+	if err != nil {
+		return "", nil, err
 	}
+	defer release()
+	if err := upliftLegacyEnv(id, routerBaseURL); err != nil {
+		return "", nil, err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return "", nil, err
+	}
+	return WriteProxy(id, routerBaseURL, cfg.Providers[id].Env, tid)
+}
+
+// WriteProxy renders a pending declaration without reloading the old on-disk configuration.
+func WriteProxy(id, routerBaseURL string, source map[string]string, tid string) (string, []string, error) {
+	env := map[string]string{"ANTHROPIC_BASE_URL": routerBaseURL}
+	plan := config.ModelPlanFromEnv(source)
+	var warnings []string
 	if len(plan.Entries) == 0 {
 		warnings = append(warnings, i18n.T("profile.modelPlanUnavailable"))
 	}
-	return syncSettingsOnly(id, env, &warnings, plan, true)
+	d, err := RuntimeDir(id, prefs.ModeProxy, tid)
+	if err != nil {
+		return "", nil, err
+	}
+	return syncSettingsOnly(d, env, &warnings, plan, true)
 }
 
 // upliftLegacyEnv 把仅存在于 profile settings.json 的 provider env 上抬进
 // providers.json（幂等：providers.json 已有 env 则跳过；profile env 是上一次
 // SyncProxy 的代理覆盖产物也跳过——其 BASE_URL 等于 routerBaseURL）。
-func upliftLegacyEnv(id, routerBaseURL string) {
+func upliftLegacyEnv(id, routerBaseURL string) error {
 	cfg, err := config.Load()
 	if err != nil {
-		return // 读不到就尽力而为（主流程不因上抬失败中断）
+		return err
 	}
 	p, ok := cfg.Providers[id]
 	if !ok || len(p.Env) > 0 {
-		return
+		return nil
 	}
 	env, err := ReadEnv(id)
-	if err != nil || len(env) == 0 {
-		return
+	if err != nil {
+		return err
 	}
-	if env["ANTHROPIC_BASE_URL"] == routerBaseURL {
-		return // 代理覆盖产物，无真值可救
+	if len(env) == 0 || env["ANTHROPIC_BASE_URL"] == routerBaseURL {
+		return nil
 	}
 	p.Env = env
 	cfg.Providers[id] = p
-	_ = config.Save(cfg)
+	if err := config.Save(cfg); err != nil {
+		return err
+	}
+	persisted, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(env, persisted.Providers[id].Env) {
+		return fmt.Errorf("profile %q migration conflict", id)
+	}
+	return nil
 }
 
-// syncFull 写 {"env": env} 并清理其余条目（权威隔离）。
+// syncFull 只替换 env 和工具管理的模型选项，保留用户设置。
 func syncFull(id string, env map[string]string) (string, []string, error) {
-	data, err := json.MarshalIndent(map[string]any{"env": env}, "", "  ")
+	d, err := Dir(id)
+	if err != nil {
+		return "", nil, err
+	}
+	raw, err := readSettings(filepath.Join(d, "settings.json"))
+	if err != nil {
+		return "", nil, err
+	}
+	data, err := mergeSettings(raw, env)
 	if err != nil {
 		return "", nil, fmt.Errorf(i18n.T("profile.serializeEnv"), err)
 	}
@@ -154,7 +197,7 @@ func syncFull(id string, env map[string]string) (string, []string, error) {
 // 收尾注入（002 model-picker-sync）。plan/withModel 由调用方按模式给出：
 // Mode B 据 env 派生、withModel=false；Mode P（SyncProxy）据 providers.json 真值派生、
 // withModel=true（注入 model=<主模型>，research D8）。空 plan → 零注入（INV-5）。
-func syncSettingsOnly(id string, env map[string]string, warnings *[]string, plan config.ModelPlan, withModel bool) (string, []string, error) {
+func syncSettingsOnly(dir string, env map[string]string, warnings *[]string, plan config.ModelPlan, withModel bool) (string, []string, error) {
 	home, err := ClaudeHome()
 	if err != nil {
 		return "", nil, fmt.Errorf(i18n.T("profile.locateClaudeHome"), err)
@@ -174,7 +217,7 @@ func syncSettingsOnly(id string, env map[string]string, warnings *[]string, plan
 		*warnings = append(*warnings, ierr.Error())
 	}
 
-	dir, err := EnsureRaw(id, merged) // 创建目录 + 原子写合并后的 settings.json
+	_, err = writeSettings(dir, merged) // 创建目录 + 原子写合并后的 settings.json
 	if err != nil {
 		return "", nil, err
 	}
@@ -224,4 +267,17 @@ func resolvePlaceholders(env map[string]string) (map[string]string, []string) {
 		out[k] = real
 	}
 	return out, warns
+}
+
+// WriteFullSettings preserves custom settings while resolving runtime credentials.
+func WriteFullSettings(id string, raw []byte, env map[string]string) (string, error) {
+	resolved, warnings := resolvePlaceholders(env)
+	if len(warnings) > 0 {
+		return "", errors.New(strings.Join(warnings, ", "))
+	}
+	merged, err := mergeSettings(raw, resolved)
+	if err != nil {
+		return "", err
+	}
+	return EnsureRaw(id, merged)
 }

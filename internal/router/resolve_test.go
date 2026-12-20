@@ -7,19 +7,6 @@ import (
 	"github.com/cc-select/cc-select/internal/secrets"
 )
 
-// countingStore 包装 FakeStore 统计 Get 次数（验证内存缓存命中）。
-type countingStore struct {
-	inner *secrets.FakeStore
-	gets  int
-}
-
-func (c *countingStore) Get(service string) (string, error) {
-	c.gets++
-	return c.inner.Get(service)
-}
-func (c *countingStore) Set(service, value string) error { return c.inner.Set(service, value) }
-func (c *countingStore) Delete(service string) error     { return c.inner.Delete(service) }
-
 func TestResolve_PlainValuePassesThrough(t *testing.T) {
 	r := NewKeychainResolver(secrets.NewFake())
 	for _, v := range []string{"", "https://api.example.com", "glm-5.1", "$notkeychain:x"} {
@@ -41,19 +28,24 @@ func TestResolve_PlaceholderFromKeychain(t *testing.T) {
 	}
 }
 
-func TestResolve_CacheAvoidsRepeatedKeychainAccess(t *testing.T) {
-	store := &countingStore{inner: secrets.NewFake()}
-	_ = store.Set("cc-select:glm:ANTHROPIC_AUTH_TOKEN", "sk-real")
-	r := NewKeychainResolver(store)
-
-	ph := "$keychain:cc-select:glm:ANTHROPIC_AUTH_TOKEN"
-	for range 5 {
-		if _, err := r.Resolve(ph); err != nil {
-			t.Fatalf("Resolve: %v", err)
+func TestResolve_ReflectsRotationAndRemoval(t *testing.T) {
+	store := secrets.NewFake()
+	const service = "cc-select:glm:ANTHROPIC_AUTH_TOKEN"
+	const placeholder = "$keychain:" + service
+	resolver := NewKeychainResolver(store)
+	for _, value := range []string{"before", "rotated"} {
+		if err := store.Set(service, value); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := resolver.Resolve(placeholder); err != nil || got != value {
+			t.Errorf("stale key after rotation, err=%v", err)
 		}
 	}
-	if store.gets != 1 {
-		t.Errorf("内存缓存应只访问 keychain 一次，got %d", store.gets)
+	if err := store.Delete(service); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := resolver.Resolve(placeholder); err == nil || got != "" {
+		t.Error("deleted key retained")
 	}
 }
 

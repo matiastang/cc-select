@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 
+	"github.com/cc-select/cc-select/internal/config"
+
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/spf13/cobra"
@@ -26,12 +28,7 @@ func runLanguage(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf(i18n.T("cli.language.invalid"), raw)
 	}
 
-	pr, err := prefs.Load()
-	if err != nil {
-		return err
-	}
-	pr.Language = string(l)
-	if err := prefs.Save(pr); err != nil {
+	if err := config.UpdatePrefs(func(pr *prefs.Prefs) { pr.Language = string(l) }); err != nil {
 		return err
 	}
 

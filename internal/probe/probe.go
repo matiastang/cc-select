@@ -59,7 +59,6 @@ type Result struct {
 // Probe 执行一次连通性测试。env 至少含认证字段之一；官方形态（无 base URL）
 // 模型可缺省，自定义 base URL 必须显式模型。
 func Probe(ctx context.Context, env map[string]string, opts *Options) Result {
-	o := optionsOrDefault(opts)
 
 	baseURL := strings.TrimSpace(env["ANTHROPIC_BASE_URL"])
 	model := strings.TrimSpace(env["ANTHROPIC_MODEL"])
@@ -81,7 +80,7 @@ func Probe(ctx context.Context, env map[string]string, opts *Options) Result {
 	}
 
 	start := time.Now()
-	status, _, body, err := SendMessage(ctx, o, baseURL, authToken, apiKey, model)
+	status, _, body, err := SendMessage(ctx, opts, baseURL, authToken, apiKey, model)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		return Result{OK: false, LatencyMs: latency, Error: classify(err, 0, "", secrets(authToken, apiKey))}
@@ -121,17 +120,7 @@ func SendMessage(ctx context.Context, o *Options, baseURL, authToken, apiKey, mo
 	if apiKey != "" {
 		req.Header.Set("x-api-key", apiKey)
 	}
-	var client *http.Client
-	if o != nil && o.Client != nil {
-		client = o.Client
-	} else {
-		timeout := probeTimeout
-		if o != nil && o.Timeout > 0 {
-			timeout = o.Timeout
-		}
-		client = &http.Client{Timeout: timeout}
-	}
-	resp, err := client.Do(req)
+	resp, err := NewClient(o).Do(req)
 	if err != nil {
 		return 0, nil, nil, err
 	}
@@ -181,14 +170,23 @@ func classify(err error, status int, body string, secrets []string) *ProbeError 
 	}
 }
 
-func optionsOrDefault(o *Options) *Options {
-	if o == nil {
-		return &Options{Timeout: probeTimeout}
+// NewClient 限制带凭据的探测与用量请求仅访问指定端点，避免重定向携带密钥。
+// 复制注入的客户端，保留其传输设置，不修改调用者的重定向策略。
+func NewClient(opts *Options) *http.Client {
+	var client http.Client
+	if opts != nil && opts.Client != nil {
+		client = *opts.Client
 	}
-	if o.Timeout <= 0 {
-		o.Timeout = probeTimeout
+	if opts != nil && opts.Timeout > 0 {
+		client.Timeout = opts.Timeout
 	}
-	return o
+	if client.Timeout <= 0 {
+		client.Timeout = probeTimeout
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return errors.New("provider redirected request; check the base URL")
+	}
+	return &client
 }
 
 func fail(kind ErrorKind, msg string) Result {

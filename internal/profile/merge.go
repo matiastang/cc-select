@@ -22,6 +22,9 @@ func mergeSettings(globalJSON []byte, env map[string]string) ([]byte, error) {
 			return nil, fmt.Errorf(i18n.T("profile.parseGlobalSettings"), err)
 		}
 	}
+	if m == nil {
+		return nil, i18n.E("errors.web.settingsMustBeObject")
+	}
 	// 整体替换 env 块。
 	m["env"] = env
 	out, err := json.MarshalIndent(m, "", "  ")

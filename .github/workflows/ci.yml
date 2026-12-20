@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev/tdy]
   pull_request:
-    branches: [main]
+    branches: [main, dev/tdy]
 
 jobs:
   lint:
@@ -16,7 +16,7 @@ jobs:
       # specs/005-quality-gates）依赖随 go.sum 锁定，GOCACHE 缓存命中可跳过工具编译。
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
           cache-dependency-path: go.sum
 
       # make check → vet 含 desktop（wails/cgo），需 webkit/gtk 头文件
@@ -32,6 +32,9 @@ jobs:
 
       - name: Install frontend deps
         run: cd internal/frontend && npm ci
+
+      - name: Test desktop release aggregation
+        run: python3 scripts/test_desktop_release.py
 
       - name: Run static checks
         run: make check
@@ -51,11 +54,13 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
 
-      # 范围说明：desktop（Wails）需要 CGO + 各平台 webkit 系统依赖，属发布流水线
-      # （release 工作流三平台 matrix，specs/003 contracts/release-assets.md）与本地
-      # `make integration`（目标内已置 CGO=1）的职责；PR CI 覆盖 CLI + internal 包。
+      # Wails desktop 需要原生 SDK 和 CGO，在 macOS 单独执行竞态检查。
+      - name: Desktop race tests
+        if: runner.os == 'macOS'
+        run: go test -race -count=1 ./desktop
+
       - name: Build
         env:
           CGO_ENABLED: 0
@@ -98,7 +103,7 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version: "1.26.12"
 
       - uses: actions/setup-node@v5
         with:

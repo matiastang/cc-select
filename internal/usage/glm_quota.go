@@ -43,8 +43,7 @@ func (glmQuota) Query(ctx context.Context, env map[string]string, opts *probe.Op
 		return nil, err
 	}
 
-	timeout := probeTimeoutOf(opts)
-	client := httpClientOf(opts, timeout)
+	client := probe.NewClient(opts)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err

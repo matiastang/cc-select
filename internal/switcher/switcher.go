@@ -50,15 +50,10 @@ func Plan(target config.Provider) []shell.Change {
 // AUTH_TOKEN 引用式指向 TID（伪 token）、CLAUDE_CONFIG_DIR 指向 profile
 // （其 settings.json 的 env 仅含恒定的代理 BASE_URL，由 profile.SyncProxy 构造）。
 //
-// 官方 provider 不参与 Mode P（研究 D2）：回退官方语义（unset CLAUDE_CONFIG_DIR），
-// 并额外 unset ANTHROPIC_AUTH_TOKEN——此前 proxy 模式注入的伪 token 不得发给官方端点。
+// 官方 provider 走直连。清理代理身份由 CLI 根据继承的环境变量统一处理。
 func PlanProxy(target config.Provider, tid string) []shell.Change {
 	if target.ID == config.OfficialProviderID {
-		return []shell.Change{
-			{Op: shell.OpUnset, Name: profile.ConfigVar},
-			{Op: shell.OpUnset, Name: config.AuthTokenVar},
-			{Op: shell.OpSet, Name: config.ActiveVar, Value: target.ID},
-		}
+		return Plan(target)
 	}
 
 	// Dir 出错时退化空串：实际 use 命令在 Plan 前已用 profile.Exists 校验过。

@@ -11,6 +11,7 @@
 package profile
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -47,9 +48,29 @@ func Dir(id string) (string, error) {
 	return filepath.Join(r, id), nil
 }
 
-// Path 返回 settings.json 绝对路径 = Dir(id) + "/settings.json"。
+// RuntimeDir keeps Full history at the legacy path. Never expose the bearer token in paths.
+func RuntimeDir(id string, mode prefs.Mode, tid string) (string, error) {
+	full, err := Dir(id)
+	if err != nil {
+		return "", err
+	}
+	if mode != prefs.ModeSettingsOnly && mode != prefs.ModeProxy {
+		return full, nil
+	}
+	d := filepath.Join(filepath.Dir(filepath.Dir(full)), "runtime", id, string(mode))
+	if mode == prefs.ModeProxy && tid != "" {
+		d = filepath.Join(d, fmt.Sprintf("%x", sha256.Sum256([]byte(tid))))
+	}
+	return d, nil
+}
+
+// Path addresses the last saved profile, not a transient terminal override.
 func Path(id string) (string, error) {
-	d, err := Dir(id)
+	cfg, err := config.Load()
+	if err != nil {
+		return "", err
+	}
+	d, err := RuntimeDir(id, cfg.Providers[id].ProfileMode, "")
 	if err != nil {
 		return "", err
 	}
@@ -85,6 +106,10 @@ func EnsureRaw(id string, data []byte) (dir string, err error) {
 	if err != nil {
 		return "", err
 	}
+	return writeSettings(d, data)
+}
+
+func writeSettings(d string, data []byte) (string, error) {
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		return "", fmt.Errorf(i18n.T("errors.profile.createDir"), err)
 	}
@@ -129,6 +154,10 @@ func Remove(id string) error {
 	}
 	d, err := Dir(id)
 	if err != nil {
+		return err
+	}
+	runtimeDir := filepath.Join(filepath.Dir(filepath.Dir(d)), "runtime", id)
+	if err := os.RemoveAll(runtimeDir); err != nil {
 		return err
 	}
 	if err := os.RemoveAll(d); err != nil {
@@ -190,6 +219,10 @@ func ReadRaw(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return readSettings(p)
+}
+
+func readSettings(p string) ([]byte, error) {
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -199,3 +232,6 @@ func ReadRaw(id string) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// RestoreSettings restores the layout targeted by an unsuccessful save.
+func RestoreSettings(dir string, data []byte) error { _, err := writeSettings(dir, data); return err }

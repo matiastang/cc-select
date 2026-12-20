@@ -123,7 +123,9 @@ func runRouteSwitch(cmd *cobra.Command, target string) error {
 	// 「发射 profile」的 settings.json（热切后它仍指向发射目录，而非新 provider
 	// 的 profile），把 /model 列表刷新为新 provider 的模型清单。best-effort：
 	// 失败仅告警——路由表已是真值，选择器显示是增强。
-	refreshPickerAfterSwitch(cmd, cfg.Providers[target])
+	if tid == envOrDefault(config.TerminalIDVar) {
+		refreshPickerAfterSwitch(cmd, cfg.Providers[target])
+	}
 	return nil
 }
 

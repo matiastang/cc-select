@@ -50,7 +50,7 @@
 
 - **配置 provider**（填 URL / key / model）走 GUI，提供可视化表单。
 - 切换仍走命令行（`ccs`），两者分工：GUI 配置、命令行切换。
-- **GUI 形态已定为本地 Web 网页**（`cc-select gui` 起本地 HTTP 服务、浏览器打开）。理由：轻量、跨平台天然、与 CLI 实现语言解耦。**桌面 App（Tauri/Electron 等）作为备选保留**，日后可切换（见 Q2）。
+- **GUI 形态为双形态并存**（2026-10-26 更新，见 Q2）：本地 Web 网页（`cc-select gui` 起本地 HTTP 服务、浏览器打开）+ Wails v3 桌面 App（v0.1.0，Issue #12，双击即用、可托盘常驻）。Web 形态轻量、跨平台天然、与 CLI 实现语言解耦；桌面形态体验更好。
 
 → GUI 形态见 [架构设计 - GUI 配置界面](./architecture.md#5-gui-配置界面)，分发见 [分发与安装](./distribution.md)。
 
@@ -59,8 +59,8 @@
 > 用户原话：我记得命令行装了 cc-switch 并没有手动安装应用，自动就装了 App，这个怎么实现的？我们的方案能实现吗？
 
 - 期望 `cc-select` 也能"命令行一键安装"。
-- 因 GUI 选 Web 路线，安装方式相应变化：CLI 走包管理器/单二进制，Web GUI 随 `cc-select gui` 命令启动，**无需安装桌面 App**。
-- 桌面 App + Homebrew Cask 那套作为**备选保留**，若日后 GUI 改回桌面 App 可启用。
+- 安装分两层：CLI 走包管理器/单二进制（Web GUI 随 `cc-select gui` 内置，无需单独安装）；Wails v3 桌面 App（v0.1.0 起）为**可选**增强，从 GitHub Releases 下载（v0.1.2 起三平台产物齐备）。
+- 桌面 App 的包管理器分发（Homebrew Cask / winget）作为后续可选渠道保留。
 
 → 安装方案见 [分发与安装](./distribution.md)。
 
@@ -301,6 +301,20 @@
 
 **实现完成（2026-11-06，specs/005 T001–T029 全勾）**：双层门禁已落地——本地 pre-commit（lefthook，增量）+ CI（`make check` 含全量门禁、test job 覆盖率棘轮、lint job 漏洞扫描）。存量违规经 `quality-baseline.json` 显式豁免（棘轮只紧不松）。工具链：golangci-lint v2.15.0 / govulncheck v1.9.0（go tool 锁版）、eslint 5 条规模复杂度规则、jscpd 5.4.2、knip 6.44.1、自研 tools/qualitygate（TDD，含单测）。Go 工具链随标准库漏洞清零升至 1.26.10（Q24 的 staticcheck/errcheck 等默认集未启用：与 R12 规模/复杂度目标正交且存量噪声大，属后续显式决策——research §1）。运维真值见 [quality-gates.md](./quality-gates.md)，验收见 [acceptance-tests.md](./acceptance-tests.md) AC20。回归全绿：make check / quality-coverage / Go 单测+集成 17 包 / vitest 118 / Playwright 19。
 
+### v0.1.4 · R13 代码审查整改（2026-12-13）
+
+- 整改[审查报告](./codereview/2026-12-13-v0.1.4-review.md)全部 23 项，覆盖数据保全、终端隔离、凭据、代理、桌面、发布及测试。编号沿用报告。
+- 先归档再按 SpecKit 顺序执行，测试先行。逐项提交，每个提交正文包含“验收报告”、对应编号和验证结果。
+- 每轮完成后复审。新增问题同步登记到此处和日期报告，再修复并复验，直至无已知待修项。最终验收报告与首轮审查一并保存在 docs/codereview。
+- Q25（本轮兼容设计）继续使用本地 JSON 文件和 Shell wrapper。Full 保留既有真实数据，按模式分开运行配置，代理按终端隔离。保留旧配置的迁移路径。
+
+#### R13 复审增项
+
+- 24–25（设计复核）桌面端兼容 CLI 实际版本输出，支持目录不存在时安全安装。详见[复审记录](./codereview/2026-12-13-v0.1.4-follow-up.md)。
+
+- 26–30（第 1 轮复审）完善桌面 CLI 识别、路由错误展示、凭据请求重定向、PowerShell BOM 和请求内快照一致性。
+- 31–33（第 2 轮复审）切换前校验输入，凭据不可用时保留旧设置，串行更新偏好并保护损坏文件。
+
 ## 变更记录
 
 | 日期 | 变更 | 来源 |
@@ -325,4 +339,5 @@
 | 2026-11-02 | **v0.1.2 版本更新**：修复 Mode P 用量查询访问本地 router 的 401；修复 1M 上下文后缀模型的槽位匹配与上游转发，保留 beta 请求头透传；补充对应验收与路由契约。 | 开发完成 |
 | 2026-11-06 | 新增 v0.1.3 需求 R12：代码质量门禁（git commit + CI 双层校验文件行数 / 函数长度 / 圈复杂度等规模复杂度约束，增量门禁 + 棘轮策略）；用户确认 Q23（四项增量扩展全纳入）与 Q24（golangci-lint）。 | 用户确认 |
 | 2026-11-06 | **v0.1.3 实现完成**（specs/005 T001–T029 全勾）：双层质量门禁（pre-commit 增量 + CI 全量）落地，存量基线豁免 + 棘轮只紧不松；golangci-lint / eslint 5 规则 / jscpd / knip / govulncheck / npm audit / 覆盖率阈值全接入；tools/qualitygate TDD 交付；Go 升 1.26.10 清零标准库漏洞；AC20 与 docs/quality-gates.md 就绪；循环评审 0 中等严重问题；回归全绿（check / coverage / 集成 17 包 / vitest 118 / e2e 19）。 | 开发完成 |
-
+| 2026-12-13 | v0.1.4 R13 代码审查整改与循环验收 | 用户提出 |
+| 2026-12-13 | v0.1.4 完成首轮 23 项与复审补录 10 项，验收证据已归档 | 开发验收 |
