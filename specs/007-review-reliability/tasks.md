@@ -24,24 +24,24 @@
 - [x] T011 [P] [US2] OAuth 必填项 internal/frontend/src/features/providers/useProviderForm.ts
 - [x] T012 [US2] 预设创建保留完整设置 internal/frontend/src/features/providers/JsonForm.tsx、internal/web/api.go
 - [x] T013 [US2] 代理标签和下拉 internal/frontend/src/features/providers/ProviderCard.tsx
-- [ ] T014 [US2] 列表错误、重试 internal/frontend/src/features/providers/ProvidersModule.tsx
-- [ ] T015 [US2] 精确验证非法 JSON internal/frontend/e2e/providers.spec.ts
+- [x] T014 [US2] 列表错误、重试 internal/frontend/src/features/providers/ProvidersModule.tsx
+- [x] T015 [US2] 精确验证非法 JSON internal/frontend/e2e/providers.spec.ts
 - [x] T016 [P] [US3] 桌面暂存、重启和失败重试 desktop/updatebridge.go、internal/frontend/src/features/about/CheckUpdateButton.tsx
 - [x] T017 [US3] Windows 更新包布局 .github/workflows/release.yml、scripts/desktop_release.py
 - [x] T018 [US3] Linux AppImage 路径隔离 desktop/build/linux/Taskfile.yml、desktop/cliinstall.go
-- [ ] T019 [US3] 自动检查偏好与手动查询 desktop/main.go、internal/frontend/src/App.tsx
-- [ ] T020 [US3] 防止降级和覆盖托管 CLI desktop/cliinstall.go
+- [x] T019 [US3] 自动检查偏好与手动查询 desktop/main.go、internal/frontend/src/App.tsx
+- [x] T020 [US3] 防止降级和覆盖托管 CLI desktop/cliinstall.go
 - [ ] T021 [US3] 自启同步失败恢复 desktop/settings.go
 
 ## 三、质量与回归
 
 - [x] T022 [US4] CI 执行前端覆盖率、工具测试和桌面覆盖率 .github/workflows/ci.yml
 - [x] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/api.go
-- [ ] T024 [US4] 拆分处理器移除文件长度豁免 internal/web/api.go、quality-baseline.json
-- [ ] T025 [P] [US4] 前端入口、模式模块和异常分支测试 internal/frontend/src/App.tsx
+- [x] T024 [US4] 拆分处理器移除文件长度豁免 internal/web/api.go、quality-baseline.json
+- [x] T025 [P] [US4] 前端入口、模式模块和异常分支测试 internal/frontend/src/App.tsx
 - [ ] T026 [P] [US4] 桌面生命周期和资产测试 desktop/main.go
-- [ ] T027 [P] [US4] CLI、偏好、锁跨平台回归 internal/cli、internal/filelock、internal/prefs
-- [ ] T028 [US4] 工具质量门禁异常路径 tools/qualitygate
+- [x] T027 [P] [US4] CLI、偏好、锁跨平台回归 internal/cli、internal/filelock、internal/prefs
+- [x] T028 [US4] 工具质量门禁异常路径 tools/qualitygate
 - [ ] T029 [US4] 处理重复、未用导出和存量豁免 quality-baseline.json
 - [ ] T030 [US4] 多语言文档、静态资源与基线回流 README.md、docs/language、internal/web/assets
 - [ ] T031 [US4] 全量回归、复审和验收证据 docs/acceptance-tests.md

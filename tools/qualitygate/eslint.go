@@ -129,7 +129,7 @@ func runESLintGate(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		// eslint 约定：exit 0/1 是正常结论，其余（2+）是配置/致命错误。
 		exitErr, ok := err.(*exec.ExitError)
-		if !ok || exitErr.ExitCode() > 1 {
+		if !ok || exitErr.ExitCode() != 1 {
 			fmt.Fprintf(stderr, "eslint: 工具执行失败（node_modules 未安装?）: %v\n%s\n",
 				err, strings.TrimSpace(string(out)))
 			return 2
@@ -142,5 +142,9 @@ func runESLintGate(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if cmd.ProcessState.ExitCode() == 1 && len(findings) == 0 {
+		fmt.Fprintln(stderr, "eslint: 工具报告违规但未解析出明细")
+		return 2
+	}
 	return reportFindings("eslint", findings, baseline, stdout, stderr)
 }
