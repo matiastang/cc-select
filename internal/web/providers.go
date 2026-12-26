@@ -312,15 +312,21 @@ func providerEnv(data []byte) (map[string]string, error) {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return nil, fmt.Errorf(i18n.T("profile.parseGlobalSettings"), err)
 	}
-	envAny, _ := settings["env"].(map[string]any)
+	raw, present := settings["env"]
+	envAny, ok := raw.(map[string]any)
+	if present && !ok {
+		return nil, fmt.Errorf("env must be an object")
+	}
 	env := map[string]string{}
 	for k, v := range envAny {
 		if strings.TrimSpace(k) == "" {
 			return nil, fmt.Errorf("empty environment variable name")
 		}
-		if s, ok := v.(string); ok {
-			env[k] = s
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("environment variable %q must be a string", k)
 		}
+		env[k] = s
 	}
 	return env, nil
 }
