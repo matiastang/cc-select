@@ -1,3 +1,4 @@
+import { presets } from "../../../../presets/presets.json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import i18n from "../../i18n";
@@ -118,3 +119,31 @@ it("keeps the draft and restores the save button if submission loses the connect
   expect(get("provider-save-button")).toBeEnabled();
   expect(onSaved).not.toHaveBeenCalled();
 });
+
+async function createFrom(id: string) {
+  const onSaved = vi.fn();
+  calls.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (init?.method) return Response.json({});
+    if (path.endsWith("/presets"))
+      return Response.json({
+        presets,
+        categories: Array.from(new Set(presets.map((p) => p.category))),
+      });
+    return Response.json(presets.find((p) => p.id === id));
+  });
+  render(<JsonForm mode="create" initialPresetId={id} onCancel={vi.fn()} onSaved={onSaved} />);
+  await waitFor(() => expect(get("provider-save-button")).toBeEnabled());
+  change("provider-id-input", "my-provider");
+  return onSaved;
+}
+it.each(["github-copilot", "claude-official"])(
+  "creates %s using declared OAuth requirements",
+  async (id) => {
+    const onSaved = await createFrom(id);
+    expect(screen.queryByTestId("provider-api-key-input")).toBeNull();
+    save();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(JSON.parse(calls.mock.lastCall![1].body).preset).toBe(id);
+  },
+);

@@ -53,7 +53,7 @@
     "unsetOption": "(unset)",
     "jsonLabel": "settings.json (final submitted content)",
     "loadingRealConfig": "Loading real config from disk…",
-    "oauthNotice": "Official Claude uses OAuth login — no API key needed. Run `ccs use claude-official` and follow the login flow."
+    "oauthNotice": "This provider uses OAuth. No API key is required."
   },
   "presetCategory": {
     "official": "Official",

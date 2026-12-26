@@ -199,18 +199,14 @@ export function useProviderFields({
     return raw;
   }, [env, authField]);
 
-  // 必填/重要字段：preset 声明的 requiredVars（排除认证字段，由当前 authField 决定） +
-  // 当前 auth 字段 + Base URL。
-  // 这些字段即使清空也保留在 JSON 中，并在保存时校验。
+  // OAuth relies on the preset requirements alone. Other providers use the selected auth field.
   const requiredEnvKeys = useMemo(() => {
-    const set = new Set<string>(["ANTHROPIC_BASE_URL", authField]);
-    if (presetDetail) {
-      presetDetail.requiredVars
-        .filter((k) => !(AUTH_FIELDS as readonly string[]).includes(k))
-        .forEach((k) => set.add(k));
+    const set = new Set<string>(oauth ? [] : ["ANTHROPIC_BASE_URL", authField]);
+    for (const key of presetDetail?.requiredVars ?? []) {
+      if (!(AUTH_FIELDS as readonly string[]).includes(key)) set.add(key);
     }
     return set;
-  }, [presetDetail, authField]);
+  }, [presetDetail, authField, oauth]);
 
   // Sync jsonText from settings whenever settings changes (unless user is typing JSON).
   useEffect(() => {

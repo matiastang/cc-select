@@ -53,7 +53,7 @@
     "unsetOption": "（未设置）",
     "jsonLabel": "settings.json（最终提交的完整内容）",
     "loadingRealConfig": "加载磁盘真实配置中…",
-    "oauthNotice": "Claude 官方走 OAuth 登录——无需 API key。执行 `ccs use claude-official` 后按提示登录即可。"
+    "oauthNotice": "此服务商使用 OAuth 登录，无需填写 API key。"
   },
   "presetCategory": {
     "official": "官方",
