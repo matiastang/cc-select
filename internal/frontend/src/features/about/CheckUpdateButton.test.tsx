@@ -172,4 +172,26 @@ describe("CheckUpdateButton", () => {
     fireEvent.click(await screen.findByTestId("update-now-button"));
     expect(await screen.findByTestId("update-error-card")).toHaveTextContent("boom");
   });
+
+  it("暂存后等待确认，重启失败可重试且无需重新下载", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res({ hasUpdate: true, latestVersion: "1.2.3" }))
+      .mockResolvedValueOnce(res({ status: "staged", toVersion: "1.2.3" }))
+      .mockResolvedValueOnce(res({ error: "helper failed" }, false))
+      .mockResolvedValueOnce(res({}));
+    renderWithI18n(<CheckUpdateButton />);
+    fireEvent.click(await screen.findByTestId("update-now-button"));
+    const restart = await screen.findByRole("button", { name: /重启并应用/ });
+    expect(screen.queryByTestId("update-installed-card")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(restart);
+    expect(await screen.findByRole("alert")).toHaveTextContent("helper failed");
+    fireEvent.click(screen.getByRole("button", { name: /重启并应用/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(
+      fetchMock.mock.calls
+        .slice(2)
+        .every(([url, opts]) => url.endsWith("/update/restart") && opts.method === "POST"),
+    ).toBe(true);
+  });
 });

@@ -7,6 +7,7 @@
   "changelog": "更新日志",
   "installing": "正在更新…",
   "installed": "✓ 已更新到 v{{version}}。",
+  "restartAndApply": "重启并应用 v{{version}}",
   "restartHint": "关闭本页面，并在终端重新运行 \"cc-select gui\" 以使用新版本。",
   "error": "更新失败：{{error}}",
   "managedHomebrew": "由 Homebrew 安装。请运行 \"brew upgrade cc-select\" 更新。",

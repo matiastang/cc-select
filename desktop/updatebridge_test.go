@@ -13,20 +13,23 @@ import (
 )
 
 // T020（specs/003-desktop-client/tasks.md）：更新桥契约（contracts/desktop-api.md §2）。
-// check 与 web 端点同构（前端 CheckUpdateButton 零改动）；POST 202 语义 →
-// 实测映射为 web 同构的 200+restartRequired（前端渲染「重启生效」卡片）；
+// check 与 Web 端点同构。桌面更新只暂存，用户确认后 POST restart。
 // 并发锁 409；校验失败 422；其他 500；check 失败温和降级不 5xx。
 
 type fakeUpdater struct {
-	release *updater.Release
-	checkIn error
-	instErr error
-	started chan struct{}
-	block   chan struct{} // 非nil时 DownloadAndInstall 阻塞直到关闭
-	instN   int
+	release    *updater.Release
+	checkIn    error
+	instErr    error
+	started    chan struct{}
+	block      chan struct{} // 非nil时 DownloadAndInstall 阻塞直到关闭
+	instN      int
+	checks     int
+	restarts   int
+	restartErr error
 }
 
 func (f *fakeUpdater) Check(context.Context) (*updater.Release, error) {
+	f.checks++
 	return f.release, f.checkIn
 }
 func (f *fakeUpdater) DownloadAndInstall(context.Context) error {
@@ -38,6 +41,11 @@ func (f *fakeUpdater) DownloadAndInstall(context.Context) error {
 		<-f.block
 	}
 	return f.instErr
+}
+
+func (f *fakeUpdater) Restart(context.Context) error {
+	f.restarts++
+	return f.restartErr
 }
 
 func newRel(version string) *updater.Release {
@@ -98,13 +106,14 @@ func TestUpdateBridge_CheckFailureDegrades(t *testing.T) {
 func TestUpdateBridge_InstallSuccess(t *testing.T) {
 	f := &fakeUpdater{release: newRel("0.2.0")}
 	h := newUpdateBridge("0.1.0", f)
+	doReq(h, http.MethodGet, "/api/v1/update/check")
 	rec := doReq(h, http.MethodPost, "/api/v1/update")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var out map[string]any
 	json.NewDecoder(rec.Body).Decode(&out)
-	if out["status"] != "installed" || out["fromVersion"] != "0.1.0" || out["toVersion"] != "0.2.0" {
+	if out["status"] != "staged" || out["fromVersion"] != "0.1.0" || out["toVersion"] != "0.2.0" {
 		t.Fatalf("body = %v", out)
 	}
 	if out["restartRequired"] != true {
@@ -165,5 +174,38 @@ func TestUpdateBridge_MethodGuards(t *testing.T) {
 	}
 	if rec := doReq(h, http.MethodGet, "/api/v1/update"); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET update = %d, want 405", rec.Code)
+	}
+}
+
+func TestUpdateBridge_RestartOnlyAfterStaging(t *testing.T) {
+	f := &fakeUpdater{release: newRel("1.2.3"), restartErr: errString("helper unavailable")}
+	h := newUpdateBridge("0.1.0", f)
+	restart := func() int { return doReq(h, http.MethodPost, "/api/v1/update/restart").Code }
+	if restart() != 409 || f.restarts != 0 {
+		t.Fatal("accepted restart before staging")
+	}
+	if doReq(h, http.MethodGet, "/api/v1/update/restart").Code != 405 {
+		t.Fatal("GET restart should not be allowed")
+	}
+	doReq(h, http.MethodGet, "/api/v1/update/check")
+	f.release = newRel("2.0.0")
+	if rec := doReq(h, http.MethodPost, "/api/v1/update"); rec.Code != 200 || !strings.Contains(rec.Body.String(), "1.2.3") {
+		t.Fatalf("wrong staged version: %s", rec.Body.String())
+	}
+	if f.checks != 1 || f.restarts != 0 {
+		t.Fatal("unexpected recheck or restart")
+	}
+	if doReq(h, http.MethodPost, "/api/v1/update").Code != 409 {
+		t.Fatal("replaced staged update")
+	}
+	if restart() != 500 || f.restarts != 1 {
+		t.Fatal("restart error lost")
+	}
+	f.restartErr = nil
+	if restart() != 204 || f.restarts != 2 || f.instN != 1 {
+		t.Fatal("restart retry failed")
+	}
+	if restart() != 409 {
+		t.Fatal("duplicate restart")
 	}
 }

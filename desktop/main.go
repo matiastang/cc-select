@@ -141,6 +141,13 @@ func (h *updaterHolder) DownloadAndInstall(ctx context.Context) error {
 	return h.svc.DownloadAndInstall(ctx)
 }
 
+func (h *updaterHolder) Restart(ctx context.Context) error {
+	if h.svc == nil {
+		return errUpdaterNotReady
+	}
+	return h.svc.Restart(ctx)
+}
+
 // errUpdaterNotReady 覆盖"绑定前被调用"的理论窗口（与 autostartHolder 一致）。
 var errUpdaterNotReady = errors.New("updater not ready")
 

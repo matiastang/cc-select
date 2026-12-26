@@ -15,9 +15,8 @@ import (
 
 // markerHandler 记录命中的 handler 名，便于断言分发目标。
 type markerHandler struct {
-	name  string
-	hits  int
-	reply string
+	name string
+	hits int
 }
 
 func (m *markerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +33,7 @@ func newTestBridge() (*bridge, *markerHandler, *markerHandler, *markerHandler) {
 
 func TestBridge_RoutesUpdatePathsToUpdateBridge(t *testing.T) {
 	b, _, update, _ := newTestBridge()
-	for _, path := range []string{"/api/v1/update/check", "/api/v1/update"} {
+	for _, path := range []string{"/api/v1/update/check", "/api/v1/update", "/api/v1/update/restart"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		b.ServeHTTP(rec, req)
