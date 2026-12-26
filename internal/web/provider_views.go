@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/cc-select/cc-select/internal/config"
+	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/router"
 	"strings"
@@ -49,7 +50,7 @@ func isSensitiveVar(name string) bool {
 
 // toDTO 把 provider 转为列表用的脱敏 DTO（不泄露敏感值）。env 从 profile settings.json 读真值。
 func toDTO(p config.Provider) providerDTO {
-	env := displayedEnv(p)
+	env, _ := displayedEnv(p)
 	dto := providerDTO{
 		ID:            p.ID,
 		Name:          p.DisplayName(),
@@ -88,7 +89,7 @@ func toDetailDTO(p config.Provider, id string) providerDetailDTO {
 	// 仅含代理 BASE_URL，真值在 providers.json（上抬后）。编辑页若以派生产物回填，
 	// 用户一次保存就会把真值覆盖丢失——此处把 env 部分替换回真值（非 env 字段保留）。
 	if len(p.Env) > 0 {
-		raw = restoreEnvFromTruth(raw, p.Env)
+		raw = restoreEnvFromTruth(raw, p)
 	}
 	return providerDetailDTO{
 		Revision:      fmt.Sprintf("%x", digest.Sum(nil)),
@@ -102,17 +103,16 @@ func toDetailDTO(p config.Provider, id string) providerDetailDTO {
 	}
 }
 
-// restoreEnvFromTruth 在 raw（profile settings.json 原文）是「仅含代理 BASE_URL 的
-// 派生产物」时，把 env 键替换为 truth（providers.json 真值），其余字段原样保留。
-// 非 派生产物 形态则原样返回（Mode A 原文编辑语义不受影响）。
-// displayedEnv 返回展示用 env：profile 是 Mode P 派生产物（仅代理 BASE_URL）
-// 且 providers.json 有真值时，用真值——列表徽标/URL/model 均反映真实配置。
-func displayedEnv(p config.Provider) map[string]string {
-	env, _ := profile.ReadEnvFor(p.ID, p.ProfileMode)
-	if len(p.Env) > 0 && isProxyArtifactEnv(env) {
-		return p.Env
+// New proxy layouts always hold a derived env. Legacy files lack layout metadata.
+func displayedEnv(p config.Provider) (map[string]string, error) {
+	if p.ProfileMode == prefs.ModeProxy && len(p.Env) > 0 {
+		return p.Env, nil
 	}
-	return env
+	env, err := profile.ReadEnvFor(p.ID, p.ProfileMode)
+	if p.ProfileMode == "" && len(p.Env) > 0 && isProxyArtifactEnv(env) {
+		return p.Env, nil
+	}
+	return env, err
 }
 
 // isProxyArtifactEnv 判定 env 是否为 use(proxy) 的派生产物形态：
@@ -128,21 +128,22 @@ func isProxyArtifactEnv(env map[string]string) bool {
 	return env["ANTHROPIC_BASE_URL"] == "http://"+addr
 }
 
-func restoreEnvFromTruth(raw []byte, truth map[string]string) []byte {
+func restoreEnvFromTruth(raw []byte, p config.Provider) []byte {
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return raw
 	}
 	envAny, ok := m["env"].(map[string]any)
-	if !ok {
+	if !ok && p.ProfileMode != prefs.ModeProxy {
 		return raw
 	}
 	v, _ := envAny["ANTHROPIC_BASE_URL"].(string)
-	if len(envAny) == 1 && isProxyArtifactEnv(map[string]string{"ANTHROPIC_BASE_URL": v}) {
-		m["env"] = truth
+	legacyProxy := p.ProfileMode == "" && len(envAny) == 1 && isProxyArtifactEnv(map[string]string{"ANTHROPIC_BASE_URL": v})
+	if m != nil && (p.ProfileMode == prefs.ModeProxy || legacyProxy) {
+		m["env"] = p.Env
 	} else {
 		changed := false
-		for k, value := range truth {
+		for k, value := range p.Env {
 			if _, exists := envAny[k]; exists && config.IsKeychainPlaceholder(value) {
 				envAny[k] = value
 				changed = true
