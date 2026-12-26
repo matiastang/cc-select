@@ -2,6 +2,9 @@
   "title": "桌面端",
   "cliHint": "把内置的 cc-select 命令行（ccs）安装到 PATH，终端即可直接使用；与桌面应用同版本。",
   "cli": {
+    "managed": "请通过原安装渠道更新此 CLI。",
+    "newer": "当前 CLI 比内置版本更新，已保留。",
+    "unversioned": "无法比较开发版本，已保留现有 CLI。",
     "install": "安装 ccs 到 PATH",
     "reinstall": "重新安装",
     "upgrade": "升级到 v{{version}}",

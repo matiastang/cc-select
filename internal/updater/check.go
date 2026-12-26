@@ -141,6 +141,20 @@ func parseSemver(v string) (semverParts, bool) {
 	return p, true
 }
 
+// CompareReleaseVersions 比较两个发布版。开发构建和提交哈希没有可用的版本顺序。
+func CompareReleaseVersions(a, b string) (int, bool) {
+	if strings.Count(a, ".") < 2 || strings.Count(b, ".") < 2 {
+		return 0, false
+	}
+	if _, ok := parseSemver(a); !ok {
+		return 0, false
+	}
+	if _, ok := parseSemver(b); !ok {
+		return 0, false
+	}
+	return compareVersions(a, b), true
+}
+
 // compareVersions 比较两个版本：a<b 返回 -1，相等 0，a>b 返回 +1。
 // 自实现（约 50 行）而非引 x/mod/semver：零新依赖，且 x/mod 强制 'v' 前缀与 bare 约定冲突。
 // 不可解析的版本（如 "dev"）视为小于任何可解析版本；两者都不可解析时按字典序兜底。

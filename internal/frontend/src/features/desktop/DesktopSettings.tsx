@@ -14,6 +14,7 @@ interface DesktopInfo {
     installedPath: string | null;
     installedVersion: string | null;
     updateAvailable: boolean;
+    installBlocked?: "managed" | "newer" | "unversioned";
   };
 }
 
@@ -23,7 +24,7 @@ interface InstallConflict {
   hint?: string;
 }
 
-export function DesktopSettings() {
+function useDesktopSettings() {
   const { t } = useTranslation("desktop");
   const [info, setInfo] = useState<DesktopInfo | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -126,18 +127,16 @@ export function DesktopSettings() {
     }
   };
 
+  return { hidden, info, settings, install, toggleSetting, notice, error, busy, conflict };
+}
+
+export function DesktopSettings() {
+  const { t } = useTranslation("desktop");
+  const { hidden, info, settings, install, toggleSetting, notice, error, busy, conflict } =
+    useDesktopSettings();
   if (hidden || !info) return null;
-
+  const blocked = blockedReason(info, conflict);
   const { cli } = info;
-  const external = cli.installedVersion === "unknown";
-  const buttonLabel = !cli.installedPath
-    ? t("cli.install")
-    : external
-      ? t("cli.install")
-      : cli.updateAvailable
-        ? t("cli.upgrade", { version: info.embeddedCliVersion })
-        : t("cli.reinstall");
-
   return (
     <Card>
       <h2 style={{ marginTop: 0 }}>{t("title")}</h2>
@@ -152,13 +151,13 @@ export function DesktopSettings() {
               })
             : t("cli.notInstalled")}
         </span>
-        <button
-          data-testid="desktop-cli-install"
-          disabled={busy}
-          onClick={() => void install(false)}
-        >
-          {buttonLabel}
-        </button>
+        {blocked ? (
+          <span className="muted" data-testid="desktop-cli-protected">
+            {t(`cli.${blocked}`)}
+          </span>
+        ) : (
+          <InstallButton info={info} busy={busy} install={install} />
+        )}
       </div>
       <p className="muted" data-testid="desktop-cli-embedded">
         {t("cli.embedded", { version: info.embeddedCliVersion })}
@@ -225,5 +224,40 @@ export function DesktopSettings() {
         </p>
       )}
     </Card>
+  );
+}
+
+function InstallButton({
+  info,
+  busy,
+  install,
+}: {
+  info: DesktopInfo;
+  busy: boolean;
+  install: (confirm: boolean) => Promise<void>;
+}) {
+  const { t } = useTranslation("desktop");
+  const { cli } = info;
+  const external = cli.installedVersion === "unknown";
+  const buttonLabel = !cli.installedPath
+    ? t("cli.install")
+    : external
+      ? t("cli.install")
+      : cli.updateAvailable
+        ? t("cli.upgrade", { version: info.embeddedCliVersion })
+        : t("cli.reinstall");
+
+  return (
+    <button data-testid="desktop-cli-install" disabled={busy} onClick={() => void install(false)}>
+      {buttonLabel}
+    </button>
+  );
+}
+
+function blockedReason(info: DesktopInfo, conflict: InstallConflict | null) {
+  const kind = conflict?.conflict;
+  return (
+    info.cli.installBlocked ??
+    (kind === "managed" || kind === "newer" || kind === "unversioned" ? kind : null)
   );
 }

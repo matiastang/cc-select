@@ -2,6 +2,9 @@
   "title": "Desktop",
   "cliHint": "Install the bundled cc-select CLI (ccs) into your PATH so terminals can use it directly; same version as this app.",
   "cli": {
+    "managed": "Use the original installation method to update this CLI.",
+    "newer": "The installed CLI is newer than the bundled version.",
+    "unversioned": "Unable to compare development builds. The existing CLI was kept.",
     "install": "Install ccs to PATH",
     "reinstall": "Reinstall",
     "upgrade": "Upgrade to v{{version}}",

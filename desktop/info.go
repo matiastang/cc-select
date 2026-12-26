@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -20,6 +19,7 @@ type cliInfoDTO struct {
 	InstalledPath    *string `json:"installedPath"`
 	InstalledVersion *string `json:"installedVersion"`
 	UpdateAvailable  bool    `json:"updateAvailable"`
+	InstallBlocked   string  `json:"installBlocked,omitempty"`
 }
 
 // desktopInfoDTO 是 GET /api/v1/desktop/info 的响应（data-model §2.1）。
@@ -97,10 +97,11 @@ func (a *desktopAPI) handleInfo(w http.ResponseWriter, r *http.Request) {
 		EmbeddedCliVersion: a.EmbeddedCliVersion,
 	}
 	if path, ver, found := a.Cli.Detect(); found {
+		blocked, upgrade := cliInstallPolicy(path, ver, a.EmbeddedCliVersion)
 		dto.Cli = cliInfoDTO{
 			InstalledPath:    &path,
 			InstalledVersion: &ver,
-			UpdateAvailable:  ver != strings.TrimPrefix(a.EmbeddedCliVersion, "v"),
+			UpdateAvailable:  upgrade, InstallBlocked: blocked,
 		}
 	}
 	writeJSONBody(w, http.StatusOK, dto)

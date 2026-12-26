@@ -269,3 +269,23 @@ func TestHTTPFetcher(t *testing.T) {
 		t.Error("404 应返回错误")
 	}
 }
+
+func TestCompareReleaseVersions(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		cmp  int
+		ok   bool
+	}{
+		{"v0.9.9", "0.11.0", -1, true},
+		{"0.2.0", "v0.2.0-beta.1", 1, true},
+		{"0.2.0+one", "v0.2.0+two", 0, true},
+		{"0.2.0", "dev", 0, false},
+		{"1234567", "0.1.1", 0, false},
+		{"v1.bad.3", "0.1.1", 0, false},
+		{"v1.2.3", "0.1.bad", 0, false},
+	} {
+		if got, ok := CompareReleaseVersions(tc.a, tc.b); got != tc.cmp || ok != tc.ok {
+			t.Errorf("%+v got (%d, %t)", tc, got, ok)
+		}
+	}
+}

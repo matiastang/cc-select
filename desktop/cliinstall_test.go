@@ -312,3 +312,47 @@ func TestAppImagePATHSkipsGUI(t *testing.T) {
 		t.Error("GUI was overwritten")
 	}
 }
+
+func TestCliInstall_BlocksDowngradeAndManagedTargets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix script fixture")
+	}
+	for _, tc := range []struct {
+		name, folder, version, embedded, want string
+		link                                  bool
+	}{
+		{"newer", "bin", "0.11.0", "v0.2.0", "newer", false},
+		{"prerelease", "bin", "0.2.0", "0.2.0-beta.1", "newer", false},
+		{"brew", "Cellar/cc-select/0.1/bin", "0.1.0", "0.2.0", "managed", false},
+		{"shim", "scoop/shims", "0.1.0", "0.2.0", "managed", false},
+		{"link", "bin", "0.1.0", "0.2.0", "managed", true},
+		{"dev", "bin", "dev", "0.2.0", "unversioned", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), tc.folder)
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "cc-select")
+			if tc.link {
+				if err := os.Symlink(writeFakeCLI(t, t.TempDir(), tc.version), path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeFakeCLI(t, dir, tc.version)
+			}
+			withLookPath(t, dir)
+			before, _ := os.Lstat(path)
+			for _, confirmed := range []bool{false, true} {
+				_, conflict, err := installEmbeddedCLI(installOptions{EmbeddedVersion: tc.embedded, ConfirmOverwrite: confirmed, ExtractEmbedded: embedScript(tc.embedded)})
+				if err != nil || conflict == nil || conflict.Kind != tc.want {
+					t.Errorf("conflict=%+v, want %s; err=%v", conflict, tc.want, err)
+				}
+			}
+			after, _ := os.Lstat(path)
+			if !os.SameFile(before, after) {
+				t.Error("protected target overwritten")
+			}
+		})
+	}
+}

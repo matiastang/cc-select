@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/cc-select/cc-select/internal/i18n"
+	"github.com/cc-select/cc-select/internal/updater"
 )
 
 // 内置 CLI 安装器（US2，FR-004/FR-005；契约 contracts/desktop-api.md §3.3）。
@@ -184,6 +185,36 @@ func inspectInstalledFile(candidate string) (string, string, cliKind) {
 	return inspectCLI(candidate)
 }
 
+// cliInstallPolicy 同时用于展示和安装。已识别 CLI 仍可供路由调用，但不替换软链、
+// 包管理器的文件或更高版本。confirmOverwrite 仅适用于未识别的普通文件。
+func cliInstallPolicy(path, installed, embedded string) (blocked string, upgrade bool) {
+	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
+		return "managed", false
+	}
+	if managedCLI(path) {
+		return "managed", false
+	}
+	if target, err := filepath.EvalSymlinks(path); err == nil && managedCLI(target) {
+		return "managed", false
+	}
+	if installed == "" || installed == "unknown" || installed == strings.TrimPrefix(embedded, "v") {
+		return "", false
+	}
+	cmp, ok := updater.CompareReleaseVersions(installed, embedded)
+	if !ok {
+		return "unversioned", false
+	}
+	if cmp > 0 {
+		return "newer", false
+	}
+	return "", cmp < 0
+}
+
+func managedCLI(path string) bool {
+	normalized := strings.ToLower(strings.ReplaceAll(path, `\`, "/"))
+	return updater.DetectManager(path) != updater.ManagerNone || strings.Contains(normalized, "/scoop/shims/")
+}
+
 // installEmbeddedCLI 把内置 CLI 安装到 PATH。返回 (结果, 冲突, 错误)：
 // 冲突非 nil 时 HTTP 层转 409，错误转 500。
 func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, error) {
@@ -200,6 +231,9 @@ func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, e
 		dest := filepath.Join(dir, cliFileName())
 		if kind == cliNone {
 			_, ver, kind = inspectInstalledFile(dest)
+		}
+		if blocked, _ := cliInstallPolicy(dest, ver, opts.EmbeddedVersion); blocked != "" {
+			return installResult{}, &installConflict{Kind: blocked, Path: dest, Version: ver}, nil
 		}
 		if kind == cliExternal && !opts.ConfirmOverwrite {
 			return installResult{}, &installConflict{Kind: conflictExternal, Path: dest, Version: "unknown",
@@ -251,10 +285,12 @@ func describeInstall(dest, embedded string, kind cliKind, ver string, fellBack b
 		if fellBack {
 			res.Hint = fmt.Sprintf("installed to %s; add it to your PATH", dir)
 		}
-	case kind == cliOurs && ver == strings.TrimPrefix(embedded, "v"):
-		res.Action = "reinstalled"
 	case kind == cliOurs:
-		res.Action = "upgraded"
+		if cmp, _ := updater.CompareReleaseVersions(ver, embedded); cmp < 0 {
+			res.Action = "upgraded"
+		} else {
+			res.Action = "reinstalled"
+		}
 	default: // cliExternal + confirmed
 		res.Action = "overwritten"
 	}

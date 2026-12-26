@@ -297,4 +297,23 @@ describe("DesktopSettings", () => {
     await waitFor(() => expect(screen.getByTestId("desktop-cli-error")).toBeVisible());
     expect(box.checked).toBe(true); // 回滚：服务端未落盘
   });
+
+  it.each(["managed", "newer", "unversioned"])(
+    "保护现有 %s CLI，避免展示可执行的替换操作",
+    async (installBlocked) => {
+      const cli = {
+        installedPath: "/opt/bin/cc-select",
+        installedVersion: "0.2.0",
+        updateAvailable: false,
+        installBlocked,
+      };
+      mockRoutes({
+        "/desktop/info": [{ ok: true, status: 200, body: INFO(cli) }],
+        "/desktop/settings": [{ ok: true, status: 200, body: DEFAULT_SETTINGS }],
+      });
+      render(<DesktopSettings />);
+      expect(await screen.findByTestId("desktop-cli-protected")).toBeVisible();
+      expect(screen.queryByTestId("desktop-cli-install")).toBeNull();
+    },
+  );
 });
