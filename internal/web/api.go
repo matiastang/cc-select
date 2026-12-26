@@ -658,7 +658,7 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	envSaved, aerr := providerEnv(data)
 	if aerr != nil {
-		writeError(w, http.StatusInternalServerError, aerr.Error())
+		writeError(w, http.StatusBadRequest, aerr.Error())
 		return
 	}
 	provider := config.Provider{
@@ -743,7 +743,7 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 	}
 	envSaved, aerr := providerEnv(data)
 	if aerr != nil {
-		writeError(w, http.StatusInternalServerError, aerr.Error())
+		writeError(w, http.StatusBadRequest, aerr.Error())
 		return
 	}
 	provider := config.Provider{
@@ -846,6 +846,9 @@ func providerEnv(data []byte) (map[string]string, error) {
 	envAny, _ := settings["env"].(map[string]any)
 	env := map[string]string{}
 	for k, v := range envAny {
+		if strings.TrimSpace(k) == "" {
+			return nil, fmt.Errorf("empty environment variable name")
+		}
 		if s, ok := v.(string); ok {
 			env[k] = s
 		}
@@ -875,6 +878,9 @@ func toDTO(p config.Provider) providerDTO {
 		IsolationMode: string(p.IsolationMode),
 	}
 	for k, v := range env {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
 		dto.VarKeys = append(dto.VarKeys, k)
 		if isSensitiveVar(k) {
 			dto.HasKey = true
