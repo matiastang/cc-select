@@ -1,3 +1,4 @@
+import { ModeOptions } from "../mode-routes/ModeOptions";
 import { useId, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -307,9 +308,7 @@ function AdvancedFields({
             aria-label={t("form.modeLabel")}
           >
             <option value="">{t("mode.inherit")}</option>
-            <option value="settings-only">{t("mode.settingsOnly")}</option>
-            <option value="full">{t("mode.full")}</option>
-            <option value="proxy">{t("mode.proxy")}</option>
+            <ModeOptions />
           </Select>
         </FormField>
 

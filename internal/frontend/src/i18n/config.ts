@@ -7,9 +7,4 @@ export const LOCALE_LABELS: Record<SupportedLocale, string> = {
   zh: "简体中文",
 };
 
-export const LOCALE_NAMES: Record<SupportedLocale, string> = {
-  en: "English",
-  zh: "Simplified Chinese",
-};
-
 export const STORAGE_KEY = "cc-select-language";

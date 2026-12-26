@@ -15,8 +15,8 @@ import {
   TabsList,
   TabsTrigger,
   ToastProvider,
-  useToast,
 } from "./overlay";
+import { useToast } from "./useToast";
 
 function ToastDemo() {
   const { toast } = useToast();

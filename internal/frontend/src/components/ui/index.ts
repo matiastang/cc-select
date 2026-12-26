@@ -13,3 +13,4 @@ export { Select } from "./Select";
 export { Spinner } from "./Spinner";
 export { Textarea } from "./Textarea";
 export * from "./overlay";
+export { useToast } from "./useToast";

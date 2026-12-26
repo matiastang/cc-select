@@ -1,7 +1,9 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { LANGUAGE_API } from "../constants";
-import { SupportedLocale, SUPPORTED_LOCALES, STORAGE_KEY } from "./config";
+import { SupportedLocale, STORAGE_KEY } from "./config";
+
+import { isSupportedLocale } from "./detector";
 
 async function saveBackendLanguage(lang: SupportedLocale): Promise<void> {
   try {
@@ -21,8 +23,8 @@ export async function fetchBackendLanguage(): Promise<SupportedLocale | null> {
     if (!r.ok) return null;
     const data = await r.json();
     const lang = data.language;
-    if ((SUPPORTED_LOCALES as readonly string[]).includes(lang)) {
-      return lang as SupportedLocale;
+    if (isSupportedLocale(lang)) {
+      return lang;
     }
   } catch {
     // Ignore network errors.

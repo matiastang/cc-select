@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { IdPlaceholder } from "../../components/IdPlaceholder";
@@ -24,6 +24,21 @@ type StatusResp = {
   targets?: Target[];
 };
 
+async function fetchStatus(): Promise<StatusResp> {
+  const r = await fetch("/api/v1/shell-integration");
+  if (!r.ok) throw new Error("status");
+  return r.json();
+}
+
+// 由 status 计算targets 列表；空 targets（旧后端/无变体）退化为单按钮流程。
+const toTargets = (d: StatusResp): Target[] => (Array.isArray(d.targets) ? d.targets : []);
+
+// 全部 target 已装 → 隐藏；否则保持 needed。
+const recompute = (tgts: Target[], topLevelInstalled: boolean) => {
+  if (tgts.length > 0) return tgts.every((x) => x.installed) ? "hidden" : "needed";
+  return topLevelInstalled ? "hidden" : "needed";
+};
+
 export function ShellIntegrationBanner() {
   const { t } = useTranslation("shell");
   const [phase, setPhase] = useState<Phase>("loading");
@@ -34,21 +49,6 @@ export function ShellIntegrationBanner() {
   const [doneMsg, setDoneMsg] = useState("");
   const [manual, setManual] = useState<{ snippet: string; message: string } | null>(null);
   const [err, setErr] = useState("");
-
-  const fetchStatus = useCallback(async (): Promise<StatusResp> => {
-    const r = await fetch("/api/v1/shell-integration");
-    if (!r.ok) throw new Error("status");
-    return r.json();
-  }, []);
-
-  // 由 status 计算targets 列表；空 targets（旧后端/无变体）退化为单按钮流程。
-  const toTargets = (d: StatusResp): Target[] => (Array.isArray(d.targets) ? d.targets : []);
-
-  // 全部 target 已装 → 隐藏；否则保持 needed。
-  const recompute = (tgts: Target[], topLevelInstalled: boolean) => {
-    if (tgts.length > 0) return tgts.every((x) => x.installed) ? "hidden" : "needed";
-    return topLevelInstalled ? "hidden" : "needed";
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +72,6 @@ export function ShellIntegrationBanner() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const install = async (targetId: string) => {
@@ -89,31 +88,28 @@ export function ShellIntegrationBanner() {
       if (!r.ok) {
         setErr(d.error || t("installFailed"));
         setPhase("needed");
-        setInstallingId(null);
         return;
       }
       if (d.action === "manual") {
         setManual({ snippet: d.snippet || "", message: d.message || "" });
         setPhase("manual");
-        setInstallingId(null);
         return;
       }
       // 单目标（含 0 目标回退）：维持现有 done ✅ 体验（与旧测试一致）。
       if (targets.length <= 1) {
         setDoneMsg(d.message || t("installed"));
         setPhase("done");
-        setInstallingId(null);
         return;
       }
       // 多目标：刷新各 target 状态——装好的置灰，全装完则隐藏。
       const s = await fetchStatus();
       const tgts = toTargets(s);
       setTargets(tgts);
-      setInstallingId(null);
       setPhase(recompute(tgts, s.installed === true));
     } catch (e) {
       setErr(String(e));
       setPhase("needed");
+    } finally {
       setInstallingId(null);
     }
   };
@@ -164,32 +160,9 @@ export function ShellIntegrationBanner() {
   // 多目标（PowerShell 5.1 + 7 并存等）：每个变体一个按钮，已装的置灰，说明文案区分。
   if (targets.length > 1) {
     return (
-      <div className="notice">
-        <strong>{t("multiTitle")}</strong>
-        <div className="muted">
-          <Trans i18nKey="multiHint" ns="shell" components={{ code: <code /> }} />
-        </div>
+      <ShellTargets targets={targets} installingId={installingId} install={install}>
         {errBox}
-        <div style={{ marginTop: "0.5rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          {targets.map((tg) => {
-            const busy = installingId === tg.id;
-            return (
-              <Button
-                key={tg.id}
-                data-testid={`shell-install-button-${tg.id}`}
-                onClick={() => install(tg.id)}
-                disabled={tg.installed || busy}
-              >
-                {tg.installed
-                  ? `${t(`target.${tg.id}`)} · ${t("installed")}`
-                  : busy
-                    ? t("installing")
-                    : t(`target.${tg.id}`)}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
+      </ShellTargets>
     );
   }
 
@@ -215,6 +188,48 @@ export function ShellIntegrationBanner() {
         >
           {phase === "installing" ? t("installing") : t("installButton")}
         </Button>
+      </div>
+    </div>
+  );
+}
+
+function ShellTargets({
+  targets,
+  installingId,
+  install,
+  children,
+}: {
+  targets: Target[];
+  installingId: string | null;
+  install: (id: string) => void;
+  children: React.ReactNode;
+}) {
+  const { t } = useTranslation("shell");
+  return (
+    <div className="notice">
+      <strong>{t("multiTitle")}</strong>
+      <div className="muted">
+        <Trans i18nKey="multiHint" ns="shell" components={{ code: <code /> }} />
+      </div>
+      {children}
+      <div style={{ marginTop: "0.5rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+        {targets.map((tg) => {
+          const busy = installingId === tg.id;
+          return (
+            <Button
+              key={tg.id}
+              data-testid={`shell-install-button-${tg.id}`}
+              onClick={() => install(tg.id)}
+              disabled={tg.installed || busy}
+            >
+              {tg.installed
+                ? `${t(`target.${tg.id}`)} · ${t("installed")}`
+                : busy
+                  ? t("installing")
+                  : t(`target.${tg.id}`)}
+            </Button>
+          );
+        })}
       </div>
     </div>
   );

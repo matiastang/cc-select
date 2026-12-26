@@ -40,7 +40,7 @@ export function Button({
         `ui-button--${variant}`,
         size === "sm" && "ui-button--sm",
         "inline-flex items-center justify-center rounded-md font-medium",
-        "transition-colors duration-[var(--transition-fast)]",
+        "transition-colors [transition-duration:var(--transition-speed)]",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
         "disabled:pointer-events-none disabled:opacity-50",
         VARIANT_CLASSES[variant],

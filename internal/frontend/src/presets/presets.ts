@@ -53,32 +53,12 @@ export async function fetchPreset(id: string): Promise<PresetDetail> {
 
 export const CUSTOM_PRESET_ID = "custom";
 
-export function isCustomPreset(id: string): boolean {
-  return id === CUSTOM_PRESET_ID || id === "";
-}
-
 // Known model-mapping / common Claude env keys surfaced by the structured form.
 export const SONNET_MODEL_KEY = "ANTHROPIC_DEFAULT_SONNET_MODEL";
 export const OPUS_MODEL_KEY = "ANTHROPIC_DEFAULT_OPUS_MODEL";
 export const HAIKU_MODEL_KEY = "ANTHROPIC_DEFAULT_HAIKU_MODEL";
 export const FABLE_MODEL_KEY = "ANTHROPIC_DEFAULT_FABLE_MODEL";
 export const SUBAGENT_MODEL_KEY = "CLAUDE_CODE_SUBAGENT_MODEL";
-
-export const MODEL_MAPPING_KEYS = [
-  SONNET_MODEL_KEY,
-  OPUS_MODEL_KEY,
-  HAIKU_MODEL_KEY,
-  FABLE_MODEL_KEY,
-  SUBAGENT_MODEL_KEY,
-] as const;
-
-export const COMMON_SETTINGS_KEYS = [
-  "CLAUDE_CODE_HIDE_AI_INDICATOR",
-  "CLAUDE_CODE_ENABLE_TEAMMATES",
-  "CLAUDE_CODE_ENABLE_TOOL_SEARCH",
-  "CLAUDE_CODE_MAX_THINKING",
-  "CLAUDE_CODE_DISABLE_AUTOUPDATE",
-] as const;
 
 export const BASE_URL_KEY = "ANTHROPIC_BASE_URL";
 export const MODEL_KEY = "ANTHROPIC_MODEL";
@@ -107,18 +87,6 @@ export function placeholdersIn(value: string): string[] {
     seen.add(m[1]);
   }
   return Array.from(seen);
-}
-
-// Return required env keys that are still placeholders in the final env.
-export function missingRequired(preset: PresetDetail, env: Record<string, string>): string[] {
-  const missing: string[] = [];
-  for (const key of preset.requiredVars) {
-    const value = env[key] ?? "";
-    if (value === "" || placeholdersIn(value).length > 0) {
-      missing.push(key);
-    }
-  }
-  return missing;
 }
 
 // Group presets by category in the order returned by the backend.

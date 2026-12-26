@@ -116,17 +116,21 @@ export function EnvFieldEditor({
   const apiFormatId = useId();
   const authFieldId = useId();
 
+  const renderField = (f: EnvField) => {
+    const Field = f.type === "select" ? SelectField : TextField;
+    return (
+      <Field
+        key={f.key}
+        field={f}
+        onBlur={f.key === BASE_URL_KEY ? onTargetBlur : undefined}
+        value={values[f.key] || ""}
+        onChange={(v) => onChange(f.key, v)}
+      />
+    );
+  };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-      {commonFields.map((f) => (
-        <TextField
-          key={f.key}
-          field={f}
-          onBlur={f.key === BASE_URL_KEY ? onTargetBlur : undefined}
-          value={values[f.key] || ""}
-          onChange={(v) => onChange(f.key, v)}
-        />
-      ))}
+      {commonFields.map(renderField)}
 
       <Collapsible
         title={t("form.modelMappingTitle")}
@@ -134,14 +138,7 @@ export function EnvFieldEditor({
         onToggle={() => setShowModelMapping((s) => !s)}
         data-testid="toggle-model-mapping"
       >
-        {modelFields.map((f) => (
-          <TextField
-            key={f.key}
-            field={f}
-            value={values[f.key] || ""}
-            onChange={(v) => onChange(f.key, v)}
-          />
-        ))}
+        {modelFields.map(renderField)}
       </Collapsible>
 
       <Collapsible
@@ -150,14 +147,7 @@ export function EnvFieldEditor({
         onToggle={() => setShowCommon((s) => !s)}
         data-testid="toggle-common-settings"
       >
-        {commonToggleFields.map((f) => (
-          <SelectField
-            key={f.key}
-            field={f}
-            value={values[f.key] || ""}
-            onChange={(v) => onChange(f.key, v)}
-          />
-        ))}
+        {commonToggleFields.map(renderField)}
       </Collapsible>
 
       <Collapsible
