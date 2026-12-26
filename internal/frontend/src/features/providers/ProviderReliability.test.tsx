@@ -1,3 +1,4 @@
+import { ProviderCard } from "./ProviderCard";
 import { presets } from "../../../../presets/presets.json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -171,4 +172,31 @@ it("does not silently restore a deleted preset URL during validation", async () 
   change("provider-json-textarea", JSON.stringify(doc));
   save();
   expect(get("provider-form-error")).toHaveTextContent("ANTHROPIC_BASE_URL");
+});
+
+it("labels a proxy override independently of the global mode", () => {
+  render(
+    <ProviderCard
+      provider={{
+        id: "p",
+        name: "Example",
+        isolationMode: "proxy",
+        env: {},
+        varKeys: [],
+        hasKey: false,
+      }}
+      onDelete={vi.fn()}
+      onEdit={vi.fn()}
+    />,
+  );
+  expect(get("provider-card-p")).toHaveTextContent("Proxy routing");
+});
+it("round trips a per-provider proxy override in the selector", async () => {
+  const saved = await edit({ isolationMode: "proxy" });
+  expect(get("provider-mode-select")).toHaveValue("proxy");
+  change("provider-mode-select", "full");
+  change("provider-mode-select", "proxy");
+  save();
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  expect(JSON.parse(calls.mock.lastCall![1].body).isolationMode).toBe("proxy");
 });

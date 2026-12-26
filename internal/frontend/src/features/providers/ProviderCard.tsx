@@ -4,6 +4,11 @@ import { OFFICIAL_ID } from "../../constants";
 import { Button } from "../../components/ui";
 import { UsagePanel } from "./UsagePanel";
 
+const modeLabels: Record<string, string> = {
+  "settings-only": "mode.settingsOnly",
+  full: "mode.full",
+  proxy: "mode.proxy",
+};
 type ProviderCardProps = {
   provider: Provider;
   onEdit: (id: string) => void;
@@ -19,9 +24,7 @@ export function ProviderCard({ provider, onEdit, onDelete }: ProviderCardProps) 
     }
   };
 
-  const modeLabel = provider.isolationMode
-    ? t(provider.isolationMode === "settings-only" ? "mode.settingsOnly" : "mode.full")
-    : t("mode.inherit");
+  const modeLabel = t(modeLabels[provider.isolationMode] ?? "mode.inherit");
 
   return (
     <div className="row" data-testid={`provider-card-${provider.id}`}>

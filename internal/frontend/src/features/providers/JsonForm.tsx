@@ -309,6 +309,7 @@ function AdvancedFields({
             <option value="">{t("mode.inherit")}</option>
             <option value="settings-only">{t("mode.settingsOnly")}</option>
             <option value="full">{t("mode.full")}</option>
+            <option value="proxy">{t("mode.proxy")}</option>
           </Select>
         </FormField>
 
