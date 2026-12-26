@@ -16,7 +16,7 @@ type coverStats struct {
 	coveredStmts int
 }
 
-// percent 返回覆盖率百分比（语句口径，与 go tool cover -func total 一致）。
+// percent 返回覆盖率百分比（直接累计 profile 中的语句块）。
 func (s coverStats) percent() float64 {
 	if s.totalStmts == 0 {
 		return 0
@@ -41,8 +41,8 @@ func parseCoverProfile(r io.Reader) (coverStats, error) {
 		}
 		if first {
 			first = false
-			if !strings.HasPrefix(line, "mode:") {
-				return stats, fmt.Errorf("coverprofile 缺 mode 行: %q", line)
+			if line != "mode: set" && line != "mode: atomic" && line != "mode: count" {
+				return stats, fmt.Errorf("coverprofile 模式无效: %q", line)
 			}
 			continue
 		}
