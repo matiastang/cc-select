@@ -724,12 +724,7 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		in.Name = id
 	}
 
-	// 新编辑器提交完整设置快照，同时保留 preset 元数据。旧调用方仍可只传模板覆盖。
-	template := in.Preset
-	if len(in.Settings) > 0 {
-		template = ""
-	}
-	data, err := resolveProviderSettings(template, in.APIKey, in.Overrides, in.APIFormat, in.AuthField, in.Settings)
+	data, err := resolveProviderSettings(in.Preset, in.APIKey, in.Overrides, in.APIFormat, in.AuthField, in.Settings)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -793,8 +788,11 @@ func (h *apiHandler) deleteProvider(w http.ResponseWriter, _ *http.Request, id s
 }
 
 // resolveProviderSettings 根据 preset 或自定义 settings 生成待写入 profile 的 JSON 数据。
-// 若 preset 非空，则忽略 settings；否则使用 settings（自定义模式）。
+// 新建与编辑都优先使用完整快照，旧客户端可以只传 preset。
 func resolveProviderSettings(presetID, apiKey string, overrides map[string]string, apiFormat, authField string, settings json.RawMessage) ([]byte, error) {
+	if len(settings) > 0 {
+		return normalizeSettings(settings)
+	}
 	if presetID != "" {
 		if _, ok := presets.ByID(presetID); !ok {
 			return nil, fmt.Errorf("unknown preset %q", presetID)
@@ -819,10 +817,7 @@ func resolveProviderSettings(presetID, apiKey string, overrides map[string]strin
 		settingsObj := map[string]any{"env": env}
 		return json.MarshalIndent(settingsObj, "", "  ")
 	}
-	if len(settings) == 0 {
-		return nil, fmt.Errorf("settings is required when preset is omitted")
-	}
-	return normalizeSettings(settings)
+	return nil, fmt.Errorf("settings is required when preset is omitted")
 }
 
 // normalizeSettings 校验并规范化用户提交的 settings：必须是非空 JSON 对象，

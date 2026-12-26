@@ -13,15 +13,15 @@
 - [x] T003 [US1] 旧 profile 上抬遵守偏好 internal/profile/build.go
 - [x] T004 [P] [US2] 默认认证切换和空键校验 internal/frontend/src/features/providers/useProviderForm.ts、internal/web/api.go
 - [x] T005 [US2] 更换目标时凭据失效，保存与探测一致 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
-- [ ] T006 [US1] 同 ID 过期编辑冲突 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
+- [x] T006 [US1] 同 ID 过期编辑冲突 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
 
 ## 二、命令、表单与桌面
 
-- [ ] T007 [P] [US2] status 读取显式终端 internal/cli/route.go
-- [ ] T008 [US2] 添加参数优先级 internal/cli/add.go
-- [ ] T009 [US2] 编辑删除不恢复模板 internal/cli/edit.go
+- [x] T007 [P] [US2] status 读取显式终端 internal/cli/route.go
+- [x] T008 [US2] 添加参数优先级 internal/cli/add.go
+- [x] T009 [US2] 编辑删除不恢复模板 internal/cli/edit.go
 - [ ] T010 [US2] 清理生成的旧模型选项 internal/profile/modelpicker.go
-- [ ] T011 [P] [US2] OAuth 必填项 internal/frontend/src/features/providers/useProviderForm.ts
+- [x] T011 [P] [US2] OAuth 必填项 internal/frontend/src/features/providers/useProviderForm.ts
 - [ ] T012 [US2] 预设创建保留完整设置 internal/frontend/src/features/providers/JsonForm.tsx、internal/web/api.go
 - [ ] T013 [US2] 代理标签和下拉 internal/frontend/src/features/providers/ProviderCard.tsx
 - [ ] T014 [US2] 列表错误、重试 internal/frontend/src/features/providers/ProvidersModule.tsx
