@@ -282,3 +282,33 @@ func TestDesktopRejectsUntrustedFallback(t *testing.T) {
 		t.Fatal("unexpected link")
 	}
 }
+
+func TestAppImagePATHSkipsGUI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fixture")
+	}
+	mount := t.TempDir()
+	gui := filepath.Join(mount, "usr", "bin")
+	real := t.TempDir()
+	t.Setenv("APPDIR", mount)
+	t.Setenv("PATH", gui+string(os.PathListSeparator)+real)
+	t.Setenv("CC_SELECT_INSTALL_DIR", real)
+	fake := writeFakeCLI(t, gui, "0.1.0")
+	p := writeFakeCLI(t, real, "1.0.0")
+	if got, err := resolveDesktopCLI(); err != nil || got != p {
+		t.Errorf("resolved %q instead of %q (%v)", got, p, err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveDesktopCLI(); err == nil {
+		t.Error("resolved desktop binary")
+	}
+	result, _, err := installEmbeddedCLI(installOptions{TargetDirs: []string{real}, EmbeddedVersion: "1.0.0", ExtractEmbedded: embedScript("1.0.0")})
+	if err != nil || result.InstalledPath != p {
+		t.Errorf("wrote %q instead of %q (%v)", result.InstalledPath, p, err)
+	}
+	if _, v, _ := inspectCLI(fake); v != "0.1.0" {
+		t.Error("GUI was overwritten")
+	}
+}

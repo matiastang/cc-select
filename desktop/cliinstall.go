@@ -101,10 +101,39 @@ func probeCliVersion(bin string) (string, error) {
 // detectInstalledCLI 探测 PATH 上的 cc-select 状态。
 func detectInstalledCLI() (path, version string, kind cliKind) {
 	p, err := lookPathFn("cc-select")
-	if err != nil {
+	if err != nil || !filepath.IsAbs(p) {
 		return "", "", cliNone
 	}
-	return inspectCLI(p)
+	if !inAppImage(p) {
+		return inspectCLI(p)
+	}
+
+	// AppRun 将挂载目录放在 PATH 首位。只搜索挂载点以外的可执行文件，
+	// 避免以 --version 再次启动 GUI 或把只读目录当作安装目标。
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) || inAppImage(dir) {
+			continue
+		}
+		if next, err := lookPathFn(filepath.Join(dir, cliFileName())); err == nil && !inAppImage(next) {
+			return inspectCLI(next)
+		}
+	}
+	return "", "", cliNone
+}
+
+func inAppImage(path string) bool {
+	mount := os.Getenv("APPDIR")
+	if !filepath.IsAbs(mount) {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+		if root, e := filepath.EvalSymlinks(mount); e == nil {
+			mount = root
+		}
+	}
+	rel, err := filepath.Rel(mount, path)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 func inspectCLI(p string) (string, string, cliKind) {
@@ -132,7 +161,7 @@ func desktopCLI() (string, string, cliKind) {
 		return p, v, kind
 	}
 	for _, dir := range defaultInstallDirs() {
-		if !filepath.IsAbs(dir) {
+		if !filepath.IsAbs(dir) || inAppImage(dir) {
 			continue
 		}
 		candidate := filepath.Join(dir, cliFileName())
@@ -165,6 +194,9 @@ func installEmbeddedCLI(opts installOptions) (installResult, *installConflict, e
 		targets = []string{filepath.Dir(path)}
 	}
 	for i, dir := range targets {
+		if !filepath.IsAbs(dir) || inAppImage(dir) {
+			continue
+		}
 		dest := filepath.Join(dir, cliFileName())
 		if kind == cliNone {
 			_, ver, kind = inspectInstalledFile(dest)

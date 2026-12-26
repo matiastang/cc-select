@@ -65,6 +65,11 @@ class TestDesktopRelease(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "invalid AppImage"):
                 build("0.1.4", assets)
 
+    def test_linux_gui_name_is_distinct(self):
+        task = (ROOT / "desktop/build/linux/Taskfile.yml").read_text()
+        self.assertIn('-binary "cc-select-desktop"', task)
+        self.assertIn("EXEC: 'cc-select-desktop'", task)
+
     def test_aggregation(self):
         with tempfile.TemporaryDirectory() as directory:
             assets = Path(directory)
