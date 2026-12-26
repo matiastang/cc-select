@@ -304,6 +304,19 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 	if len(missing) > 0 {
 		return fmt.Errorf(i18n.T("cli.add.requiredMissing"), id, presets.FormatMissing(missing))
 	}
+	if len(fl.removeFields) > 0 {
+		for _, k := range fl.removeFields {
+			delete(env, k)
+		}
+		p, _ := presets.ByID(fl.preset)
+		if err := validateEditedEnv(id, p, cmp.Or(fl.authField, string(p.AuthField)), env); err != nil {
+			return err
+		}
+	}
+	return saveProviderEnv(a, id, fl, providerMode, env)
+}
+
+func saveProviderEnv(a *app.App, id string, fl addFlags, providerMode prefs.Mode, env map[string]string) error {
 	release, err := config.Lock()
 	if err != nil {
 		return err
