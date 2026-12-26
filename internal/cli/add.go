@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -204,56 +206,34 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 	return out, nil
 }
 
-// 交互阶段不持有配置锁，收集完成后再校验提交时的版本。
-// CLI 保存逻辑只在交互完成后进入。
-// readProviderInput 合并 flag 与交互式补全：flag 未提供的字段从 stdin 提示读取。
-// presetID 用于决定默认值和必填项。
+// promptValue 仅在没有显式输入时提示用户。非交互调用在 EOF 时可沿用模板默认值。
+func promptValue(r *bufio.Reader, out io.Writer, label, current, fallback string) (string, error) {
+	if current != "" {
+		return current, nil
+	}
+	if fallback != "" {
+		fmt.Fprintf(out, "%s [%s]: ", label, fallback)
+	} else {
+		fmt.Fprintf(out, "%s: ", label)
+	}
+	line, err := r.ReadString('\n')
+	if err != nil {
+		if fallback != "" && errors.Is(err, io.EOF) {
+			fmt.Fprintln(out)
+			return fallback, nil
+		}
+		return "", err
+	}
+	return cmp.Or(strings.TrimSpace(line), fallback), nil
+}
+
+// readProviderInput 按专用参数、--field、交互输入、模板默认值的顺序补全字段。
 func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, presetID string) (addFlags, error) {
-	// 默认 name 用 id。
-	if fl.name == "" {
-		fl.name = id
-	}
+	fl.name = cmp.Or(fl.name, id)
 	p, _ := presets.ByID(presetID)
-
-	prompt := func(label, cur, def string) (string, error) {
-		if cur != "" {
-			return cur, nil // flag 已提供，不交互
-		}
-		if def != "" {
-			fmt.Fprintf(out, "%s [%s]: ", label, def)
-		} else {
-			fmt.Fprintf(out, "%s: ", label)
-		}
-		line, err := r.ReadString('\n')
-		if err != nil {
-			if def != "" && (err.Error() == "EOF" || err.Error() == "unexpected EOF") {
-				fmt.Fprintln(out)
-				return def, nil
-			}
-			return "", err
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			return def, nil
-		}
-		return line, nil
-	}
-
-	fields, err := parseFieldFlags(fl.fields)
+	overrides, err := parseFieldFlags(fl.fields)
 	if err != nil {
 		return fl, err
-	}
-	overrides := make(map[string]string, len(fields))
-	for k, v := range fields {
-		overrides[k] = v
-	}
-
-	// baseURL / model 的覆盖值也可通过 --field 传入。
-	if fl.baseURL != "" {
-		overrides["ANTHROPIC_BASE_URL"] = fl.baseURL
-	}
-	if fl.model != "" {
-		overrides["ANTHROPIC_MODEL"] = fl.model
 	}
 	if fl.apiFormat != "" {
 		overrides["_api_format"] = fl.apiFormat
@@ -261,48 +241,37 @@ func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, p
 	if fl.authField != "" {
 		overrides["_auth_field"] = fl.authField
 	}
-
-	var err2 error
-	fl.baseURL, err2 = prompt(i18n.T("cli.add.prompts.baseURL"), fl.baseURL, p.EnvTemplate["ANTHROPIC_BASE_URL"])
-	if err2 != nil {
-		return fl, err2
-	}
-	if fl.baseURL != "" {
-		overrides["ANTHROPIC_BASE_URL"] = fl.baseURL
-	}
-
-	fl.model, err2 = prompt(i18n.T("cli.add.prompts.model"), fl.model, p.EnvTemplate["ANTHROPIC_MODEL"])
-	if err2 != nil {
-		return fl, err2
-	}
-	if fl.model != "" {
-		overrides["ANTHROPIC_MODEL"] = fl.model
-	}
-
-	// API Key：非 OAuth preset 必填。
-	if !p.OAuth {
-		if fl.apiKey == "" {
-			fmt.Fprint(out, i18n.T("cli.add.prompts.apiKey")+": ")
-			line, _ := r.ReadString('\n')
-			fl.apiKey = strings.TrimSpace(line)
-		}
-	}
-
-	// 自定义占位符（如 AWS_REGION）。
-	for _, key := range p.RequiredVars {
-		if key == string(p.AuthField) {
-			continue // 已由 apiKey 处理
-		}
-		if _, ok := overrides[key]; ok {
-			continue
-		}
-		def := p.EnvTemplate[key]
-		label := i18n.T("cli.add.prompts.customField", key)
-		val, err := prompt(label, "", def)
+	for _, field := range []struct {
+		key, label string
+		value      *string
+	}{
+		{"ANTHROPIC_BASE_URL", "cli.add.prompts.baseURL", &fl.baseURL},
+		{"ANTHROPIC_MODEL", "cli.add.prompts.model", &fl.model},
+	} {
+		current := cmp.Or(*field.value, overrides[field.key])
+		value, err := promptValue(r, out, i18n.T(field.label), current, p.EnvTemplate[field.key])
 		if err != nil {
 			return fl, err
 		}
-		overrides[key] = val
+		*field.value = value
+		overrides[field.key] = value
+	}
+	auth := cmp.Or(fl.authField, string(p.AuthField))
+	if !p.OAuth && fl.apiKey == "" && overrides[auth] == "" {
+		fmt.Fprint(out, i18n.T("cli.add.prompts.apiKey")+": ")
+		line, _ := r.ReadString('\n')
+		fl.apiKey = strings.TrimSpace(line)
+	}
+	for _, key := range p.RequiredVars {
+		if key == string(p.AuthField) {
+			continue
+		}
+		label := i18n.T("cli.add.prompts.customField", key)
+		value, err := promptValue(r, out, label, overrides[key], p.EnvTemplate[key])
+		if err != nil {
+			return fl, err
+		}
+		overrides[key] = value
 	}
 
 	fl.fields = nil
