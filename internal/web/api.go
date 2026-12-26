@@ -11,14 +11,11 @@ import (
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/presets"
 	"github.com/cc-select/cc-select/internal/profile"
-	"github.com/cc-select/cc-select/internal/rcinteg"
 	"github.com/cc-select/cc-select/internal/router"
 	"github.com/cc-select/cc-select/internal/routes"
-	"github.com/cc-select/cc-select/internal/secrets"
 	"github.com/cc-select/cc-select/internal/updater"
 	"github.com/cc-select/cc-select/internal/version"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -59,13 +56,6 @@ type apiHandler struct {
 }
 
 func newAPIHandler() *apiHandler { return &apiHandler{} }
-
-// migrateSecretsFn 是存量批量迁移的注入点：生产用系统 keychain，测试换 FakeStore。
-var migrateSecretsFn = func(cfg *config.Config) (int, []string) {
-	return secrets.MigrateAll(secrets.New(), cfg)
-}
-
-var providerStore = secrets.New
 
 func (h *apiHandler) routes() *http.ServeMux {
 	mux := http.NewServeMux()
@@ -118,130 +108,6 @@ func (h *apiHandler) handleProviderItem(w http.ResponseWriter, r *http.Request) 
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-}
-
-//   - GET  → {"isolationMode": "settings-only" | "full"}（未设置时返回默认）
-//   - PUT  → 同结构，设置全局模式。
-//
-// per-provider 覆盖（providers.json 的 Provider.IsolationMode）暂不在 Web 暴露，
-// 由 CLI（cc-select edit <id> --mode ...）管理；此处只管全局默认。
-func (h *apiHandler) handleMode(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		mode := pr.IsolationMode
-		if mode == "" {
-			mode = prefs.DefaultMode
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"isolationMode": string(mode)})
-	case http.MethodPut:
-		var in struct {
-			IsolationMode prefs.Mode `json:"isolationMode"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
-			return
-		}
-		if !in.IsolationMode.Valid() || in.IsolationMode == "" {
-			writeError(w, http.StatusBadRequest, "isolationMode must be settings-only, full or proxy")
-			return
-		}
-		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.IsolationMode = in.IsolationMode }); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		// 产品决策（2026-08-29）：keychain 迁移默认关闭，不再随 proxy 启用自动触发；
-		// 显式开关见 /api/v1/keychain（GUI「保存到钥匙串」设置项）。
-		writeJSON(w, http.StatusOK, map[string]any{"isolationMode": string(in.IsolationMode)})
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-// handleLanguage 处理 GET/PUT 显示语言偏好（~/.cc-select/prefs.json）。
-//   - GET  → {"language": "en" | "zh"}（未设置时返回空串）
-//   - PUT  → 同结构，设置语言。
-func (h *apiHandler) handleLanguage(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"language": pr.NormalizeLanguage()})
-	case http.MethodPut:
-		var in struct {
-			Language string `json:"language"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
-			return
-		}
-		l := i18n.NormalizeLocale(in.Language)
-		if !i18n.IsSupportedLocale(string(l)) {
-			writeError(w, http.StatusBadRequest, i18n.T("errors.web.invalidLanguage"))
-			return
-		}
-		if err := config.UpdatePrefs(func(p *prefs.Prefs) { p.Language = string(l) }); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		i18n.SetLocale(l)
-		writeJSON(w, http.StatusOK, map[string]any{"language": string(l)})
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-func (h *apiHandler) handleShellIntegration(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	st := rcinteg.DetectStatus()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"supported":      st.Supported,
-		"shell":          st.Shell,
-		"installed":      st.Installed,
-		"legacy":         st.Legacy,
-		"rcPath":         st.RCPath,
-		"canAutoInstall": st.CanAutoInstall,
-		"targets":        st.Targets,
-	})
-}
-
-// handleShellIntegrationInstall 处理 POST：一键安装 shell 集成。
-// 无法自动写（PowerShell 未装等）时降级为 manual，返回 snippet 给前端展示。
-func (h *apiHandler) handleShellIntegrationInstall(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	var in struct {
-		Shell  string `json:"shell"`
-		Target string `json:"target"` // PowerShell 变体：powershell7 | powershell5；空=PS7 优先
-	}
-	_ = json.NewDecoder(r.Body).Decode(&in) // shell/target 可选，空=自动检测
-	resolve := h.resolveCLI
-	if resolve == nil {
-		resolve = os.Executable
-	}
-	res, err := rcinteg.InstallWithCLI(in.Shell, in.Target, resolve)
-	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"action":  res.Action,
-		"shell":   res.Shell,
-		"rcPath":  res.RCPath,
-		"snippet": res.Snippet,
-		"message": res.Message,
-	})
 }
 
 // handleUpdateCheck 处理 GET：查询是否有新版本（只读，不拒绝 brew/scoop——
@@ -806,67 +672,4 @@ func restoreEnvFromTruth(raw []byte, truth map[string]string) []byte {
 		return raw
 	}
 	return b
-}
-
-// handleKeychain 是钥匙串开关（产品决策 2026-08-29：默认关闭，显式开启才迁移）。
-//   - GET → {"enabled": bool}
-//   - PUT {"enabled": true} → 存偏好 + 存量明文一次性迁移，响应附 {migrated, failed}
-//   - PUT {"enabled": false} → 仅存偏好（已占位化的条目不自动回迁，重新保存明文即恢复）
-func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": pr.KeychainEnabled})
-	case http.MethodPut:
-		var in struct {
-			Enabled bool `json:"enabled"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
-			return
-		}
-		release, err := config.Lock()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		defer release()
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		n := 0
-		if in.Enabled {
-			n, err = migrateKeychainConfig()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
-		pr.KeychainEnabled = in.Enabled
-		if err := prefs.Save(pr); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": in.Enabled, "migrated": n, "failed": []string{}})
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-func migrateKeychainConfig() (int, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return 0, err
-	}
-	n, failed := migrateSecretsFn(cfg)
-	if len(failed) > 0 {
-		return 0, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
-	}
-	return n, config.Save(cfg)
 }
