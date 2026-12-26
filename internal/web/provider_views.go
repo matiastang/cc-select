@@ -76,6 +76,11 @@ func toDTO(p config.Provider) providerDTO {
 // 官方 provider 或文件缺失时 Settings 退化为空对象 {}。
 func toDetailDTO(p config.Provider, id string) providerDetailDTO {
 	raw, _ := profile.ReadRaw(id)
+	// Include manual profile edits as well as metadata, independently for each provider.
+	declaration, _ := json.Marshal(p)
+	digest := sha256.New()
+	digest.Write(declaration)
+	digest.Write(raw)
 	if len(raw) == 0 {
 		raw = []byte("{}")
 	}
@@ -85,11 +90,6 @@ func toDetailDTO(p config.Provider, id string) providerDetailDTO {
 	if len(p.Env) > 0 {
 		raw = restoreEnvFromTruth(raw, p.Env)
 	}
-	// Include manual profile edits as well as metadata, independently for each provider.
-	declaration, _ := json.Marshal(p)
-	digest := sha256.New()
-	digest.Write(declaration)
-	digest.Write(raw)
 	return providerDetailDTO{
 		Revision:      fmt.Sprintf("%x", digest.Sum(nil)),
 		ID:            id,

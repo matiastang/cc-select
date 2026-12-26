@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -37,6 +38,7 @@ func (a *App) SaveProvider(p config.Provider, raw []byte) error {
 func (a *App) publishProvider(p config.Provider, raw []byte) error {
 	mode := prefs.ResolveMode("", p.IsolationMode, a.Prefs.IsolationMode)
 	p.ProfileMode = mode
+	p.Generation = rand.Text()
 	dir, err := profile.RuntimeDir(p.ID, mode, "")
 	if err != nil {
 		return err

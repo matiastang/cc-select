@@ -47,3 +47,16 @@ func TestRejectStaleProviderSnapshot(t *testing.T) {
 		t.Fatal("legacy client failed")
 	}
 }
+
+func TestRejectUpdateAfterIdenticalRecreation(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", t.TempDir()+"/providers.json")
+	t.Setenv("CC_SELECT_CLAUDE_HOME", t.TempDir())
+	const body = `{"id":"p","isolationMode":"full","settings":{"env":{"ANTHROPIC_MODEL":"one"}}}`
+	first := providerRequest("POST", "", body)
+	if first.Code != 201 || providerRequest("DELETE", "/p", "").Code != 204 || providerRequest("POST", "", body).Code != 201 {
+		t.Fatal("recreate failed")
+	}
+	if w := providerRequest("PUT", "/p", first.Body.String()); w.Code != 409 {
+		t.Fatalf("stale update after recreation returned %d", w.Code)
+	}
+}
