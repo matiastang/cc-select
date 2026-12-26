@@ -63,7 +63,9 @@
     "third_party": "第三方",
     "custom": "自定义"
   },
+  "retry": "重试",
   "errors": {
+    "listFailed": "无法加载服务商列表。",
     "emptyVariable": "环境变量名不能为空",
     "conflict": "配置已在其他窗口更改。请先复制草稿，重新打开后再应用更改。",
     "saveOffline": "保存失败，请检查连接并重试。",
