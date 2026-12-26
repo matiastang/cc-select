@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/cc-select/cc-select/internal/app"
@@ -179,8 +180,7 @@ func interactivePresetSelect(r *bufio.Reader, out io.Writer) (string, error) {
 }
 
 func parseChoiceNumber(s string) (int, bool) {
-	var n int
-	_, err := fmt.Sscanf(s, "%d", &n)
+	n, err := strconv.Atoi(s)
 	return n, err == nil && n > 0
 }
 
@@ -198,7 +198,7 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, f := range flags {
 		key, value, ok := strings.Cut(f, "=")
-		if !ok || key == "" {
+		if !ok || strings.TrimSpace(key) == "" {
 			return nil, fmt.Errorf(i18n.T("cli.add.invalidFieldFlag"), f)
 		}
 		out[key] = value
