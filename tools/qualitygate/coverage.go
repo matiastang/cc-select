@@ -24,6 +24,10 @@ func (s coverStats) percent() float64 {
 	return float64(s.coveredStmts) / float64(s.totalStmts) * 100
 }
 
+func validProfileMode(line string) bool {
+	return line == "mode: set" || line == "mode: atomic" || line == "mode: count"
+}
+
 // parseCoverProfile 解析 go test -coverprofile 输出：
 //
 //	mode: set
@@ -41,7 +45,7 @@ func parseCoverProfile(r io.Reader) (coverStats, error) {
 		}
 		if first {
 			first = false
-			if line != "mode: set" && line != "mode: atomic" && line != "mode: count" {
+			if !validProfileMode(line) {
 				return stats, fmt.Errorf("coverprofile 模式无效: %q", line)
 			}
 			continue
