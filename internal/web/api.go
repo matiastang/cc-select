@@ -1025,7 +1025,7 @@ func (h *apiHandler) handleRouterEnsure(w http.ResponseWriter, r *http.Request) 
 // displayedEnv 返回展示用 env：profile 是 Mode P 派生产物（仅代理 BASE_URL）
 // 且 providers.json 有真值时，用真值——列表徽标/URL/model 均反映真实配置。
 func displayedEnv(p config.Provider) map[string]string {
-	env, _ := profile.ReadEnv(p.ID)
+	env, _ := profile.ReadEnvFor(p.ID, p.ProfileMode)
 	if len(p.Env) > 0 && isProxyArtifactEnv(env) {
 		return p.Env
 	}

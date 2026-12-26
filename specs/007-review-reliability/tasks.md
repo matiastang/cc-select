@@ -36,7 +36,7 @@
 ## 三、质量与回归
 
 - [x] T022 [US4] CI 执行前端覆盖率、工具测试和桌面覆盖率 .github/workflows/ci.yml
-- [ ] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/api.go
+- [x] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/api.go
 - [ ] T024 [US4] 拆分处理器移除文件长度豁免 internal/web/api.go、quality-baseline.json
 - [ ] T025 [P] [US4] 前端入口、模式模块和异常分支测试 internal/frontend/src/App.tsx
 - [ ] T026 [P] [US4] 桌面生命周期和资产测试 desktop/main.go
