@@ -4,7 +4,7 @@
 // Credential Manager），由 zalando/go-keyring 提供跨平台实现（纯 Go，无 CGO）。
 // 测试用 fake 实现注入。
 //
-// service 命名约定：cc-select:<providerID>:<envVar>，例：cc-select:glm:ANTHROPIC_AUTH_TOKEN。
+// 旧 service 名为 cc-select:<providerID>:<envVar>。新写入附加随机版本后缀。
 package secrets
 
 // SecretStore 抽象密钥存取。生产用 Keychain，测试用 Fake。

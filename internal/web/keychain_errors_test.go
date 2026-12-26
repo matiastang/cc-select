@@ -1,9 +1,11 @@
 package web
 
 import (
+	"errors"
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/profile"
+	"github.com/cc-select/cc-select/internal/secrets"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,10 +17,12 @@ func TestKeychainFailureDoesNotActivateOrPersist(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("CC_SELECT_CONFIG", d+"/providers.json")
 	t.Setenv("CC_SELECT_CLAUDE_HOME", d+"/claude")
-	original, originalEnv := migrateSecretsFn, migrateSecretsEnvFn
-	defer func() { migrateSecretsFn = original; migrateSecretsEnvFn = originalEnv }()
-	migrateSecretsFn = func(cfg *config.Config) (int, []string) { return 1, []string{"failed entry"} }
-	migrateSecretsEnvFn = func(string, map[string]string) (int, []string) { return 0, []string{"failed entry"} }
+	cfg := config.Default()
+	cfg.Providers["old"] = config.Provider{ID: "old", Env: map[string]string{config.AuthTokenVar: "test"}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	useProviderStore(t, deniedStore{secrets.NewFake()})
 	rec := httptest.NewRecorder()
 	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/keychain", strings.NewReader(`{"enabled":true}`)))
 	pr, err := prefs.Load()
@@ -55,3 +59,7 @@ func TestUnboundKeychainReferencesRejectedOnSave(t *testing.T) {
 		t.Fatal("unbound reference saved", rec.Code)
 	}
 }
+
+type deniedStore struct{ secrets.SecretStore }
+
+func (deniedStore) Set(string, string) error { return errors.New("locked") }

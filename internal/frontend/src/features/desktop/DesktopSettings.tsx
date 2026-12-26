@@ -14,6 +14,7 @@ interface DesktopInfo {
     installedPath: string | null;
     installedVersion: string | null;
     updateAvailable: boolean;
+    installBlocked?: "managed" | "newer" | "unversioned";
   };
 }
 
@@ -23,7 +24,7 @@ interface InstallConflict {
   hint?: string;
 }
 
-export function DesktopSettings() {
+function useDesktopSettings() {
   const { t } = useTranslation("desktop");
   const [info, setInfo] = useState<DesktopInfo | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -32,6 +33,7 @@ export function DesktopSettings() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   // 桌面偏好（US3 起：autoUpdateCheck；US4/US5 增 trayResident/autoStart 开关）。
+  const [settingsReady, setSettingsReady] = useState(false);
   const [settings, setSettings] = useState<DesktopSettingsState>({
     trayResident: true,
     autoStart: false,
@@ -56,16 +58,29 @@ export function DesktopSettings() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setSettingsReady(false);
     void (async () => {
       try {
         if (!(await loadInfo())) return; // web 模式：不发桌面专属请求
         const r = await fetch("./api/v1/desktop/settings");
-        if (r.ok) setSettings((await r.json()) as DesktopSettingsState);
+        if (!active) return;
+        if (!r.ok) {
+          setError(t("settings.loadFailed"));
+          return;
+        }
+        const saved = (await r.json()) as DesktopSettingsState;
+        if (!active) return;
+        setSettings(saved);
+        setSettingsReady(true);
       } catch {
-        setHidden(true);
+        if (active) setError(t("settings.loadFailed"));
       }
     })();
-  }, [loadInfo]);
+    return () => {
+      active = false;
+    };
+  }, [loadInfo, t]);
 
   // toggleSetting PUT 全量对象（契约 §3.2）；失败回滚显示态（服务端未落盘）。
   const toggleSetting = async (key: keyof DesktopSettingsState) => {
@@ -83,7 +98,8 @@ export function DesktopSettings() {
         return; // 不更新本地态（服务端整体回滚）
       }
       if (!r.ok) {
-        setError(t("settings.saveFailed"));
+        const d = await r.json().catch(() => ({}));
+        setError(t(d.rollbackFailed ? "settings.rollbackFailed" : "settings.saveFailed"));
         return;
       }
       setSettings(next);
@@ -126,18 +142,38 @@ export function DesktopSettings() {
     }
   };
 
+  return {
+    hidden,
+    info,
+    settings,
+    settingsReady,
+    install,
+    toggleSetting,
+    notice,
+    error,
+    busy,
+    conflict,
+  };
+}
+
+export function DesktopSettings() {
+  const { t } = useTranslation("desktop");
+  const {
+    hidden,
+    info,
+    settings,
+    settingsReady,
+    install,
+    toggleSetting,
+    notice,
+    error,
+    busy,
+    conflict,
+  } = useDesktopSettings();
   if (hidden || !info) return null;
-
+  const blocked = blockedReason(info, conflict);
+  const settingsDisabled = busy || !settingsReady;
   const { cli } = info;
-  const external = cli.installedVersion === "unknown";
-  const buttonLabel = !cli.installedPath
-    ? t("cli.install")
-    : external
-      ? t("cli.install")
-      : cli.updateAvailable
-        ? t("cli.upgrade", { version: info.embeddedCliVersion })
-        : t("cli.reinstall");
-
   return (
     <Card>
       <h2 style={{ marginTop: 0 }}>{t("title")}</h2>
@@ -152,13 +188,13 @@ export function DesktopSettings() {
               })
             : t("cli.notInstalled")}
         </span>
-        <button
-          data-testid="desktop-cli-install"
-          disabled={busy}
-          onClick={() => void install(false)}
-        >
-          {buttonLabel}
-        </button>
+        {blocked ? (
+          <span className="muted" data-testid="desktop-cli-protected">
+            {t(`cli.${blocked}`)}
+          </span>
+        ) : (
+          <InstallButton info={info} busy={busy} install={install} />
+        )}
       </div>
       <p className="muted" data-testid="desktop-cli-embedded">
         {t("cli.embedded", { version: info.embeddedCliVersion })}
@@ -170,7 +206,7 @@ export function DesktopSettings() {
             data-testid="desktop-autoupdate-toggle"
             type="checkbox"
             checked={settings.autoUpdateCheck}
-            disabled={busy}
+            disabled={settingsDisabled}
             onChange={() => void toggleSetting("autoUpdateCheck")}
           />{" "}
           {t("settings.autoUpdateCheck")}
@@ -180,7 +216,7 @@ export function DesktopSettings() {
             data-testid="desktop-autostart-toggle"
             type="checkbox"
             checked={settings.autoStart}
-            disabled={busy}
+            disabled={settingsDisabled}
             onChange={() => void toggleSetting("autoStart")}
           />{" "}
           {t("settings.autoStart")}
@@ -190,7 +226,7 @@ export function DesktopSettings() {
             data-testid="desktop-tray-toggle"
             type="checkbox"
             checked={settings.trayResident}
-            disabled={busy}
+            disabled={settingsDisabled}
             onChange={() => void toggleSetting("trayResident")}
           />{" "}
           {t("settings.trayResident")}
@@ -225,5 +261,40 @@ export function DesktopSettings() {
         </p>
       )}
     </Card>
+  );
+}
+
+function InstallButton({
+  info,
+  busy,
+  install,
+}: {
+  info: DesktopInfo;
+  busy: boolean;
+  install: (confirm: boolean) => Promise<void>;
+}) {
+  const { t } = useTranslation("desktop");
+  const { cli } = info;
+  const external = cli.installedVersion === "unknown";
+  const buttonLabel = !cli.installedPath
+    ? t("cli.install")
+    : external
+      ? t("cli.install")
+      : cli.updateAvailable
+        ? t("cli.upgrade", { version: info.embeddedCliVersion })
+        : t("cli.reinstall");
+
+  return (
+    <button data-testid="desktop-cli-install" disabled={busy} onClick={() => void install(false)}>
+      {buttonLabel}
+    </button>
+  );
+}
+
+function blockedReason(info: DesktopInfo, conflict: InstallConflict | null) {
+  const kind = conflict?.conflict;
+  return (
+    info.cli.installBlocked ??
+    (kind === "managed" || kind === "newer" || kind === "unversioned" ? kind : null)
   );
 }

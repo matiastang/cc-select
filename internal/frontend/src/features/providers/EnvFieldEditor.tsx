@@ -10,14 +10,7 @@ import {
   FABLE_MODEL_KEY,
   SUBAGENT_MODEL_KEY,
 } from "../../presets/presets";
-import {
-  Button,
-  Collapsible,
-  FormField,
-  Input,
-  SegmentedControl,
-  Select,
-} from "../../components/ui";
+import { Collapsible, FormField, Input, SegmentedControl, Select } from "../../components/ui";
 
 type EnvField = {
   key: string;
@@ -33,147 +26,111 @@ type EnvFieldEditorProps = {
   preset: PresetDetail | null;
   values: EnvFieldValues;
   onChange: (key: string, value: string) => void;
-  apiKey: string;
-  onApiKeyChange: (value: string) => void;
   apiFormat: string;
   onApiFormatChange: (value: string) => void;
   authField: string;
   onAuthFieldChange: (value: string) => void;
-  // 向导模式：API key 已上提至基础步骤，此编辑器隐藏自身 key 输入（避免双输入框）。
-  hideApiKey?: boolean;
+  onTargetBlur?: () => void;
 };
+
+const commonFields: EnvField[] = [
+  { key: BASE_URL_KEY, labelKey: "form.baseURLLabel", placeholderKey: "form.baseURLPlaceholder" },
+  { key: MODEL_KEY, labelKey: "form.modelLabel", placeholderKey: "form.modelPlaceholder" },
+];
+
+const modelFields: EnvField[] = [
+  {
+    key: SONNET_MODEL_KEY,
+    labelKey: "form.sonnetModelLabel",
+    placeholderKey: "form.modelPlaceholder",
+  },
+  {
+    key: OPUS_MODEL_KEY,
+    labelKey: "form.opusModelLabel",
+    placeholderKey: "form.modelPlaceholder",
+  },
+  {
+    key: HAIKU_MODEL_KEY,
+    labelKey: "form.haikuModelLabel",
+    placeholderKey: "form.modelPlaceholder",
+  },
+  {
+    key: FABLE_MODEL_KEY,
+    labelKey: "form.fableModelLabel",
+    placeholderKey: "form.modelPlaceholder",
+  },
+  {
+    key: SUBAGENT_MODEL_KEY,
+    labelKey: "form.subagentModelLabel",
+    placeholderKey: "form.modelPlaceholder",
+  },
+];
+
+const commonToggleFields: EnvField[] = [
+  {
+    key: "CLAUDE_CODE_HIDE_AI_INDICATOR",
+    labelKey: "form.hideAIIndicatorLabel",
+    type: "select",
+    options: ["", "true", "false"],
+  },
+  {
+    key: "CLAUDE_CODE_ENABLE_TEAMMATES",
+    labelKey: "form.enableTeammatesLabel",
+    type: "select",
+    options: ["", "true", "false"],
+  },
+  {
+    key: "CLAUDE_CODE_ENABLE_TOOL_SEARCH",
+    labelKey: "form.enableToolSearchLabel",
+    type: "select",
+    options: ["", "true", "false"],
+  },
+  {
+    key: "CLAUDE_CODE_MAX_THINKING",
+    labelKey: "form.maxThinkingLabel",
+    type: "select",
+    options: ["", "true", "false"],
+  },
+  {
+    key: "CLAUDE_CODE_DISABLE_AUTOUPDATE",
+    labelKey: "form.disableAutoUpdateLabel",
+    type: "select",
+    options: ["", "true", "false"],
+  },
+];
 
 export function EnvFieldEditor({
   preset,
   values,
   onChange,
-  apiKey,
-  onApiKeyChange,
   apiFormat,
   onApiFormatChange,
   authField,
   onAuthFieldChange,
-  hideApiKey = false,
+  onTargetBlur,
 }: EnvFieldEditorProps) {
   const { t } = useTranslation("providers");
-  const [showKey, setShowKey] = useState(false);
   const [showModelMapping, setShowModelMapping] = useState(false);
   const [showCommon, setShowCommon] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const apiFormatId = useId();
   const authFieldId = useId();
 
-  const oauth = preset?.oauth ?? false;
-  const authFieldName = authField || preset?.authField || "ANTHROPIC_AUTH_TOKEN";
-
-  const commonFields: EnvField[] = [
-    { key: BASE_URL_KEY, labelKey: "form.baseURLLabel", placeholderKey: "form.baseURLPlaceholder" },
-    { key: MODEL_KEY, labelKey: "form.modelLabel", placeholderKey: "form.modelPlaceholder" },
-  ];
-
-  const modelFields: EnvField[] = [
-    {
-      key: SONNET_MODEL_KEY,
-      labelKey: "form.sonnetModelLabel",
-      placeholderKey: "form.modelPlaceholder",
-    },
-    {
-      key: OPUS_MODEL_KEY,
-      labelKey: "form.opusModelLabel",
-      placeholderKey: "form.modelPlaceholder",
-    },
-    {
-      key: HAIKU_MODEL_KEY,
-      labelKey: "form.haikuModelLabel",
-      placeholderKey: "form.modelPlaceholder",
-    },
-    {
-      key: FABLE_MODEL_KEY,
-      labelKey: "form.fableModelLabel",
-      placeholderKey: "form.modelPlaceholder",
-    },
-    {
-      key: SUBAGENT_MODEL_KEY,
-      labelKey: "form.subagentModelLabel",
-      placeholderKey: "form.modelPlaceholder",
-    },
-  ];
-
-  const commonToggleFields: EnvField[] = [
-    {
-      key: "CLAUDE_CODE_HIDE_AI_INDICATOR",
-      labelKey: "form.hideAIIndicatorLabel",
-      type: "select",
-      options: ["", "true", "false"],
-    },
-    {
-      key: "CLAUDE_CODE_ENABLE_TEAMMATES",
-      labelKey: "form.enableTeammatesLabel",
-      type: "select",
-      options: ["", "true", "false"],
-    },
-    {
-      key: "CLAUDE_CODE_ENABLE_TOOL_SEARCH",
-      labelKey: "form.enableToolSearchLabel",
-      type: "select",
-      options: ["", "true", "false"],
-    },
-    {
-      key: "CLAUDE_CODE_MAX_THINKING",
-      labelKey: "form.maxThinkingLabel",
-      type: "select",
-      options: ["", "true", "false"],
-    },
-    {
-      key: "CLAUDE_CODE_DISABLE_AUTOUPDATE",
-      labelKey: "form.disableAutoUpdateLabel",
-      type: "select",
-      options: ["", "true", "false"],
-    },
-  ];
-
+  const renderField = (f: EnvField) => {
+    const Field = f.type === "select" ? SelectField : TextField;
+    return (
+      <Field
+        key={f.key}
+        field={f}
+        onBlur={f.key === BASE_URL_KEY ? onTargetBlur : undefined}
+        value={values[f.key] || ""}
+        onChange={(v) => onChange(f.key, v)}
+      />
+    );
+  };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-      {!oauth && !hideApiKey && (
-        <FormField
-          label={t("form.apiKeyLabel", { field: authFieldName })}
-          htmlFor="provider-api-key-input"
-        >
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <Input
-              id="provider-api-key-input"
-              data-testid="provider-api-key-input"
-              type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(e) => onApiKeyChange(e.target.value)}
-              placeholder={t("form.apiKeyPlaceholder")}
-              style={{ flex: 1 }}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              icon={showKey ? "eyeOff" : "eye"}
-              onClick={() => setShowKey((s) => !s)}
-              data-testid="provider-api-key-toggle"
-              aria-pressed={showKey}
-              aria-label={showKey ? t("form.hideApiKey") : t("form.showApiKey")}
-              style={{ whiteSpace: "nowrap" }}
-            >
-              {showKey ? t("form.hideApiKey") : t("form.showApiKey")}
-            </Button>
-          </div>
-        </FormField>
-      )}
-
-      {commonFields.map((f) => (
-        <TextField
-          key={f.key}
-          field={f}
-          value={values[f.key] || ""}
-          onChange={(v) => onChange(f.key, v)}
-        />
-      ))}
+      {commonFields.map(renderField)}
 
       <Collapsible
         title={t("form.modelMappingTitle")}
@@ -181,14 +138,7 @@ export function EnvFieldEditor({
         onToggle={() => setShowModelMapping((s) => !s)}
         data-testid="toggle-model-mapping"
       >
-        {modelFields.map((f) => (
-          <TextField
-            key={f.key}
-            field={f}
-            value={values[f.key] || ""}
-            onChange={(v) => onChange(f.key, v)}
-          />
-        ))}
+        {modelFields.map(renderField)}
       </Collapsible>
 
       <Collapsible
@@ -197,14 +147,7 @@ export function EnvFieldEditor({
         onToggle={() => setShowCommon((s) => !s)}
         data-testid="toggle-common-settings"
       >
-        {commonToggleFields.map((f) => (
-          <SelectField
-            key={f.key}
-            field={f}
-            value={values[f.key] || ""}
-            onChange={(v) => onChange(f.key, v)}
-          />
-        ))}
+        {commonToggleFields.map(renderField)}
       </Collapsible>
 
       <Collapsible
@@ -250,10 +193,12 @@ export function EnvFieldEditor({
 }
 
 function TextField({
+  onBlur,
   field,
   value,
   onChange,
 }: {
+  onBlur?: () => void;
   field: EnvField;
   value: string;
   onChange: (v: string) => void;
@@ -267,6 +212,7 @@ function TextField({
         data-testid={`env-field-${field.key}`}
         type="text"
         value={value}
+        onBlur={onBlur}
         onChange={(e) => onChange(e.target.value)}
         placeholder={field.placeholderKey ? t(field.placeholderKey) : undefined}
       />

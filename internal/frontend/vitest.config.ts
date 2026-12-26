@@ -19,7 +19,7 @@ export default defineConfig({
       exclude: ["src/**/*.{test,spec}.{ts,tsx}", "src/test-setup.ts", "src/main.tsx"],
       // 覆盖率棘轮（specs/005-quality-gates FR-011）：当前实测基线向下取整起步，
       // 只升不降。维护规则见 docs/quality-gates.md。
-      thresholds: { statements: 79, branches: 80, functions: 77, lines: 79 },
+      thresholds: { statements: 85, branches: 83, functions: 82, lines: 85 },
     },
   },
 });

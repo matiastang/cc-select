@@ -56,7 +56,7 @@ cc-select gui        # 开浏览器配置页
 | 平台 | 产物 | 首启提示 |
 |---|---|---|
 | macOS（Apple Silicon） | `cc-select-desktop_<v>_darwin_arm64.zip`（内含 unsigned `.app`） | Gatekeeper：右键 → 打开 |
-| Windows x64 | `cc-select-desktop_<v>_windows_x64.zip`（NSIS 安装器） | SmartScreen：更多信息 → 仍要运行 |
+| Windows x64 | `cc-select-desktop_<v>_windows_x64.zip`（仅含 `CC Select.exe`），另发可选的 `cc-select-desktop_<v>_windows_x64-installer.exe` | SmartScreen：更多信息 → 仍要运行 |
 | Linux x64 | `cc-select-desktop_<v>_linux_x64.AppImage` | 依赖系统 WebKitGTK，缺失时应用内报错指引 |
 
 - 桌面 App 与 CLI / Web 共享同一份 `~/.cc-select/` 数据与语言偏好；支持托盘常驻、开机自启、应用内一键安装 `ccs` 到 PATH、应用内自更新（同一 Releases 通道）。
@@ -109,6 +109,8 @@ cc-select gui        # 开浏览器配置页
 桌面 App 的自更新走另一条链路：`desktop/updatebridge.go` 将 update 端点桥接到
 Wails Updater，消费同一 Release 的 `cc-select-desktop_*` 资产与 manifest
 （macOS zip / Windows exe / Linux AppImage 原地替换）；CLI 更新器不管理桌面 App，反之亦然。
+
+桌面自动检查使用 `GET /api/v1/update/check?auto=1`，关闭自动检查后仍可手动查询。下载成功返回 `staged`。用户确认后调用 `POST /api/v1/update/restart`，由 Wails 交接替换，启动新进程后再核对版本。下载和重启均可在失败后重试。
 
 ### 用法
 

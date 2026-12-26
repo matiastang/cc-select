@@ -25,7 +25,7 @@ func newBridge(content, update, desktop http.Handler) *bridge {
 
 func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch p := r.URL.Path; p {
-	case "/api/v1/update/check", "/api/v1/update":
+	case "/api/v1/update/check", "/api/v1/update", "/api/v1/update/restart":
 		b.update.ServeHTTP(w, r)
 	default:
 		if strings.HasPrefix(p, "/api/v1/desktop/") {

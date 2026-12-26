@@ -1,16 +1,15 @@
 package cli
 
 import (
+	"errors"
 	"github.com/cc-select/cc-select/internal/app"
 	"github.com/cc-select/cc-select/internal/prefs"
+	"github.com/cc-select/cc-select/internal/secrets"
 	"os"
 	"testing"
 )
 
 func TestCredentialsFailClosed(t *testing.T) {
-	old := migrateEnvFn
-	defer func() { migrateEnvFn = old }()
-	migrateEnvFn = func(string, map[string]string) (int, []string) { return 0, []string{"failed entry"} }
 	for _, data := range []string{`{"keychainEnabled":true}`, `{`} {
 		d := t.TempDir()
 		t.Setenv("CC_SELECT_CONFIG", d+"/providers.json")
@@ -21,6 +20,7 @@ func TestCredentialsFailClosed(t *testing.T) {
 		if err := os.WriteFile(d+"/prefs.json", []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
+		a.Secrets = deniedStore{secrets.NewFake()}
 		err = upsertProvider(a, "demo", addFlags{preset: "custom", apiKey: "fake"}, prefs.ModeFull)
 		if err == nil {
 			t.Error("expected error for", data)
@@ -30,3 +30,7 @@ func TestCredentialsFailClosed(t *testing.T) {
 		}
 	}
 }
+
+type deniedStore struct{ secrets.SecretStore }
+
+func (deniedStore) Set(string, string) error { return errors.New("locked") }

@@ -263,3 +263,55 @@ func TestSyncProxy_NoEnvNoInjection(t *testing.T) {
 		t.Fatal("应给出 modelPlanUnavailable 告警")
 	}
 }
+
+func TestFullClearsOnlyGeneratedPickerAfterModelRemoval(t *testing.T) {
+	setTempRoot(t)
+	setTempClaudeHome(t)
+	for _, source := range []string{"sync", "snapshot", "custom"} {
+		t.Run(source, func(t *testing.T) {
+			dir, err := Ensure(source, map[string]string{"ANTHROPIC_MODEL": "old-model"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := map[string]any{}
+			if err := json.Unmarshal([]byte(readProfileSettings(t, dir)), &body); err != nil {
+				t.Fatal(err)
+			}
+			body["model"] = "custom-model"
+			if source == "custom" {
+				body["modelPicker"].(map[string]any)["label"] = "personal"
+			}
+			if source == "snapshot" {
+				body["env"] = map[string]string{}
+			}
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if source == "snapshot" {
+				_, err = WriteFullSettings(source, raw, map[string]string{"ANTHROPIC_MODEL": "updated"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw = []byte(readProfileSettings(t, dir))
+				_, err = WriteFullSettings(source, raw, map[string]string{})
+			} else {
+				_, err = EnsureRaw(source, raw)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 2; i++ {
+				if source != "snapshot" || i == 1 {
+					if _, err = Ensure(source, map[string]string{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got := readProfileSettings(t, dir)
+				if !strings.Contains(got, "custom-model") || strings.Contains(got, "modelPicker") != (source == "custom") {
+					t.Fatalf("after removing model: %s", got)
+				}
+			}
+		})
+	}
+}

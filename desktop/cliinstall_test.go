@@ -282,3 +282,77 @@ func TestDesktopRejectsUntrustedFallback(t *testing.T) {
 		t.Fatal("unexpected link")
 	}
 }
+
+func TestAppImagePATHSkipsGUI(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix fixture")
+	}
+	mount := t.TempDir()
+	gui := filepath.Join(mount, "usr", "bin")
+	real := t.TempDir()
+	t.Setenv("APPDIR", mount)
+	t.Setenv("PATH", gui+string(os.PathListSeparator)+real)
+	t.Setenv("CC_SELECT_INSTALL_DIR", real)
+	fake := writeFakeCLI(t, gui, "0.1.0")
+	p := writeFakeCLI(t, real, "1.0.0")
+	if got, err := resolveDesktopCLI(); err != nil || got != p {
+		t.Errorf("resolved %q instead of %q (%v)", got, p, err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveDesktopCLI(); err == nil {
+		t.Error("resolved desktop binary")
+	}
+	result, _, err := installEmbeddedCLI(installOptions{TargetDirs: []string{real}, EmbeddedVersion: "1.0.0", ExtractEmbedded: embedScript("1.0.0")})
+	if err != nil || result.InstalledPath != p {
+		t.Errorf("wrote %q instead of %q (%v)", result.InstalledPath, p, err)
+	}
+	if _, v, _ := inspectCLI(fake); v != "0.1.0" {
+		t.Error("GUI was overwritten")
+	}
+}
+
+func TestCliInstall_BlocksDowngradeAndManagedTargets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix script fixture")
+	}
+	for _, tc := range []struct {
+		name, folder, version, embedded, want string
+		link                                  bool
+	}{
+		{"newer", "bin", "0.11.0", "v0.2.0", "newer", false},
+		{"prerelease", "bin", "0.2.0", "0.2.0-beta.1", "newer", false},
+		{"brew", "Cellar/cc-select/0.1/bin", "0.1.0", "0.2.0", "managed", false},
+		{"shim", "scoop/shims", "0.1.0", "0.2.0", "managed", false},
+		{"link", "bin", "0.1.0", "0.2.0", "managed", true},
+		{"dev", "bin", "dev", "0.2.0", "unversioned", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), tc.folder)
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "cc-select")
+			if tc.link {
+				if err := os.Symlink(writeFakeCLI(t, t.TempDir(), tc.version), path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeFakeCLI(t, dir, tc.version)
+			}
+			withLookPath(t, dir)
+			before, _ := os.Lstat(path)
+			for _, confirmed := range []bool{false, true} {
+				_, conflict, err := installEmbeddedCLI(installOptions{EmbeddedVersion: tc.embedded, ConfirmOverwrite: confirmed, ExtractEmbedded: embedScript(tc.embedded)})
+				if err != nil || conflict == nil || conflict.Kind != tc.want {
+					t.Errorf("conflict=%+v, want %s; err=%v", conflict, tc.want, err)
+				}
+			}
+			after, _ := os.Lstat(path)
+			if !os.SameFile(before, after) {
+				t.Error("protected target overwritten")
+			}
+		})
+	}
+}

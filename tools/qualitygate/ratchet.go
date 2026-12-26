@@ -56,13 +56,16 @@ func parseJscpdClones(r io.Reader) (int, error) {
 	// stRaw 就是 statistics 对象本身，直接解到 total 层。
 	var st struct {
 		Total struct {
-			Clones int `json:"clones"`
+			Clones *int `json:"clones"`
 		} `json:"total"`
 	}
 	if err := json.Unmarshal(stRaw, &st); err != nil {
 		return 0, fmt.Errorf("解析 jscpd statistics: %w", err)
 	}
-	return st.Total.Clones, nil
+	if st.Total.Clones == nil || *st.Total.Clones < 0 {
+		return 0, fmt.Errorf("jscpd statistics.total.clones 必须为非负整数")
+	}
+	return *st.Total.Clones, nil
 }
 
 // countKnipIssues 统计 knip JSON 输出的问题总数（所有分类数组长度求和）。
@@ -73,6 +76,9 @@ func countKnipIssues(r io.Reader) (int, error) {
 	}
 	if err := json.NewDecoder(r).Decode(&rep); err != nil {
 		return 0, fmt.Errorf("解析 knip JSON: %w", err)
+	}
+	if rep.Issues == nil {
+		return 0, fmt.Errorf("knip 报告缺少 issues 数组")
 	}
 	n := 0
 	for _, f := range rep.Issues {

@@ -40,7 +40,6 @@ var validAuthFields = map[AuthField]bool{
 }
 
 // Validate 校验一份 bundle JSON（整包语义：任一条不合法即拒绝）。
-// 返回解析后的 Bundle 便于调用方直接启用。
 func Validate(data []byte) error {
 	var b Bundle
 	if err := json.Unmarshal(data, &b); err != nil {
@@ -63,37 +62,43 @@ func Validate(data []byte) error {
 		}
 		seen[p.ID] = struct{}{}
 
-		if p.DisplayName == "" {
-			return fmt.Errorf("presets[%d] %q: displayName is empty", i, p.ID)
-		}
-		if !validCategories[p.Category] {
-			return fmt.Errorf("presets[%d] %q: unknown category %q", i, p.ID, p.Category)
-		}
-		if !validAPIFormats[p.APIFormat] {
-			return fmt.Errorf("presets[%d] %q: unknown apiFormat %q", i, p.ID, p.APIFormat)
-		}
-		if !p.OAuth {
-			if !validAuthFields[p.AuthField] {
-				return fmt.Errorf("presets[%d] %q: authField %q invalid (non-oauth preset must declare one)", i, p.ID, p.AuthField)
-			}
-		}
-		if err := checkHTTPS("websiteURL", p.WebsiteURL); err != nil {
-			return fmt.Errorf("presets[%d] %q: %w", i, p.ID, err)
-		}
-		if err := checkHTTPS("apiKeyURL", p.APIKeyURL); err != nil {
-			return fmt.Errorf("presets[%d] %q: %w", i, p.ID, err)
-		}
-		if err := checkPlaceholders(p, i); err != nil {
+		if err := validatePreset(p, i); err != nil {
 			return err
 		}
-		// 宪法 VI：预设决定 token 去向——env 模板里的 base URL 若非空必须是可解析、
-		// host 非空的 https 地址。含 ${VAR} 占位符（如 bedrock 的区域）先替换为合法
-		// 字符再校验结构（占位符本身已由 checkPlaceholders 声明性覆盖）。
-		if base := p.EnvTemplate["ANTHROPIC_BASE_URL"]; base != "" {
-			normalized := placeholder.ReplaceAllString(base, "placeholder")
-			if err := checkHTTPS("envTemplate.ANTHROPIC_BASE_URL", normalized); err != nil {
-				return fmt.Errorf("presets[%d] %q: envTemplate ANTHROPIC_BASE_URL must be a valid https URL", i, p.ID)
-			}
+	}
+	return nil
+}
+
+// validatePreset 校验单条预设，错误保留原始索引和 ID。
+func validatePreset(p Preset, i int) error {
+	if p.DisplayName == "" {
+		return fmt.Errorf("presets[%d] %q: displayName is empty", i, p.ID)
+	}
+	if !validCategories[p.Category] {
+		return fmt.Errorf("presets[%d] %q: unknown category %q", i, p.ID, p.Category)
+	}
+	if !validAPIFormats[p.APIFormat] {
+		return fmt.Errorf("presets[%d] %q: unknown apiFormat %q", i, p.ID, p.APIFormat)
+	}
+	if !p.OAuth && !validAuthFields[p.AuthField] {
+		return fmt.Errorf("presets[%d] %q: authField %q invalid (non-oauth preset must declare one)", i, p.ID, p.AuthField)
+	}
+	if err := checkHTTPS("websiteURL", p.WebsiteURL); err != nil {
+		return fmt.Errorf("presets[%d] %q: %w", i, p.ID, err)
+	}
+	if err := checkHTTPS("apiKeyURL", p.APIKeyURL); err != nil {
+		return fmt.Errorf("presets[%d] %q: %w", i, p.ID, err)
+	}
+	if err := checkPlaceholders(p, i); err != nil {
+		return err
+	}
+	// 宪法 VI：预设决定 token 去向——env 模板里的 base URL 若非空必须是可解析、
+	// host 非空的 https 地址。含 ${VAR} 占位符（如 bedrock 的区域）先替换为合法
+	// 字符再校验结构（占位符本身已由 checkPlaceholders 声明性覆盖）。
+	if base := p.EnvTemplate["ANTHROPIC_BASE_URL"]; base != "" {
+		normalized := placeholder.ReplaceAllString(base, "placeholder")
+		if err := checkHTTPS("envTemplate.ANTHROPIC_BASE_URL", normalized); err != nil {
+			return fmt.Errorf("presets[%d] %q: envTemplate ANTHROPIC_BASE_URL must be a valid https URL", i, p.ID)
 		}
 	}
 	return nil

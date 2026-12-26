@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Button, Card, useToast } from "../../components/ui";
 import { ShellIntegrationBanner } from "./ShellIntegrationBanner";
@@ -17,21 +17,26 @@ const API = `${API_BASE}/providers`;
 export function ProvidersModule() {
   const { t } = useTranslation("providers");
   const { toast } = useToast();
-  const [providers, setProviders] = useState<Record<string, Provider>>({});
+  const [providers, setProviders] = useState<Record<string, Provider> | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [initialPreset, setInitialPreset] = useState<string | undefined>(undefined);
-  const [error, setError] = useState<string>("");
+  const [failed, setFailed] = useState(false);
+  const request = useRef(0);
 
   const refresh = async () => {
+    const current = ++request.current;
+    setFailed(false);
     try {
       const r = await fetch(API);
-      const data = await r.json();
-      setProviders(data.providers || {});
-      setError("");
-    } catch (e) {
-      setError(String(e));
+      if (!r.ok) throw new Error(String(r.status));
+      const { providers: list } = await r.json();
+      if (!list || typeof list !== "object" || Array.isArray(list))
+        throw new Error("invalid provider list");
+      if (current === request.current) setProviders(list);
+    } catch {
+      if (current === request.current) setFailed(true);
     }
   };
 
@@ -40,16 +45,20 @@ export function ProvidersModule() {
   }, []);
 
   const remove = async (id: string) => {
-    const r = await fetch(`${API}/${id}`, { method: "DELETE" });
-    if (!r.ok) {
-      toast({
-        kind: "error",
-        message: (await r.json().catch(() => ({}))).error || t("errors.deleteFailed"),
-      });
-    } else {
+    try {
+      const r = await fetch(`${API}/${id}`, { method: "DELETE" });
+      if (!r.ok) {
+        toast({
+          kind: "error",
+          message: (await r.json().catch(() => ({}))).error || t("errors.deleteFailed"),
+        });
+        return;
+      }
       toast({ kind: "success", message: t("toast.deleted") });
+      await refresh();
+    } catch {
+      toast({ kind: "error", message: t("errors.deleteFailed") });
     }
-    refresh();
   };
 
   return (
@@ -59,25 +68,31 @@ export function ProvidersModule() {
       </p>
       <ShellIntegrationBanner />
 
-      {error && (
+      {failed && (
         <div className="notice notice--danger" role="alert">
-          {error}
+          {t("errors.listFailed")}
+          <Button variant="secondary" onClick={() => void refresh()}>
+            {t("retry")}
+          </Button>
         </div>
       )}
 
-      <ProviderList
-        providers={Object.values(providers)}
-        editingId={editing}
-        onEditStart={setEditing}
-        onEditCancel={() => setEditing(null)}
-        onDelete={remove}
-        onSaved={() => {
-          setEditing(null);
-          toast({ kind: "success", message: t("toast.saved") });
-          refresh();
-        }}
-        onAdd={() => setGalleryOpen(true)}
-      />
+      {!failed && !providers && <p role="status">{t("loading", { ns: "common" })}</p>}
+      {providers && (
+        <ProviderList
+          providers={Object.values(providers)}
+          editingId={editing}
+          onEditStart={setEditing}
+          onEditCancel={() => setEditing(null)}
+          onDelete={remove}
+          onSaved={() => {
+            setEditing(null);
+            toast({ kind: "success", message: t("toast.saved") });
+            refresh();
+          }}
+          onAdd={() => setGalleryOpen(true)}
+        />
+      )}
 
       {!creating && (
         <Card>

@@ -116,8 +116,7 @@ func (tc *trayController) rebuildMenu() {
 	menu.AddSeparator()
 	open := menu.Add(i18n.T("desktop.tray.open"))
 	open.OnClick(func(*application.Context) {
-		tc.window.Show()
-		tc.window.Focus()
+		showWindow(tc.window)
 		tc.rebuildMenu() // 打开面板时顺带刷新菜单（读时拉取）
 	})
 	quit := menu.Add(i18n.T("desktop.tray.quit"))
@@ -129,13 +128,26 @@ func (tc *trayController) rebuildMenu() {
 // onWindowClosing 实现关窗语义（FR-008）：resident → 隐藏驻留（取消关闭）；
 // 否则退出整个 App（进程结束、托盘消失，spec Story 4 验收 4）。
 func (tc *trayController) onWindowClosing(e *application.WindowEvent) {
+	closeToTray(e, tc.window, tc.rebuildMenu, tc.app.Quit)
+}
+
+// 隐藏不等于最小化。二次启动和托盘打开均显式显示，保留最大化或全屏状态。
+func showWindow(window application.Window) {
+	if window.IsMinimised() {
+		window.UnMinimise()
+	}
+	window.Show()
+	window.Focus()
+}
+
+func closeToTray(e *application.WindowEvent, window application.Window, refresh, quit func()) {
 	p, err := prefs.Load()
 	// prefs 读取失败时 fail-open 驻留（默认语义）：误退出比误驻留更伤用户数据面。
 	if err != nil || p.LoadDesktop().TrayResident {
-		tc.window.Hide()
+		window.Hide()
 		e.Cancel()
-		tc.rebuildMenu() // 驻留时机刷新菜单（覆盖窗口打开期间的配置变更）
+		refresh() // 驻留时机刷新菜单（覆盖窗口打开期间的配置变更）
 		return
 	}
-	tc.app.Quit()
+	quit()
 }

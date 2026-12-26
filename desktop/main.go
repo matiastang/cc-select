@@ -12,7 +12,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"time"
+	"sync/atomic"
 
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -52,15 +52,20 @@ func main() {
 		services = append(services, application.NewService(notifier))
 	}
 
-	var window *application.WebviewWindow
-	var tray *trayController
+	var primary atomic.Pointer[application.WebviewWindow]
 
+	// 仅由 WebView 调度检查，统一处理启动与定时器，避免重复访问更新源。
+	updates := newUpdateBridge(appVersion, updaterRef, func(v string) {
+		_ = notifier.SendNotification(notifications.NotificationOptions{
+			ID: "update-available", Title: "CC Select", Body: i18n.T("desktop.update.available", v),
+		})
+	})
 	app := application.New(application.Options{
 		Name:        "CC Select",
 		Description: "cc-select 桌面客户端",
 		Services:    services,
 		Assets: application.AssetOptions{
-			Handler: newBridge(web.HandlerWithCLI(resolveDesktopCLI), newUpdateBridge(appVersion, updaterRef), newDesktopAPI(desktopAPIOptions{
+			Handler: newBridge(web.HandlerWithCLI(resolveDesktopCLI), updates, newDesktopAPI(desktopAPIOptions{
 				AppVersion:         appVersion,
 				EmbeddedCliVersion: appVersion, // App 与内置 CLI 同源构建（contracts/release-assets.md §5）
 				Cli:                pathCliDetector{},
@@ -75,19 +80,18 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.matiastang.cc-select.desktop",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				if window != nil {
-					window.Restore()
-					window.Focus()
+				if window := primary.Load(); window != nil {
+					showWindow(window)
 				}
 			},
 		},
 	})
 
 	updaterRef.svc = app.Updater
-	autostartRef.svc = app.Autostart
+	autostartRef.svc = loginService(app.Autostart)
 	initUpdater(app, appVersion)
 
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "CC Select",
 		Width:     1120,
 		Height:    760,
@@ -97,13 +101,12 @@ func main() {
 	})
 
 	// US4：托盘常驻 + 关窗驻留/退出语义（FR-008/FR-009）。
-	tray = newTrayController(app, window, notifier)
+	primary.Store(window)
+	tray := newTrayController(app, window, notifier)
 	window.RegisterHook(events.Common.WindowClosing, tray.onWindowClosing)
 
 	// 远端预设（specs/004 US5）：与 CLI gui 同语义——后台解析，失败回落 builtin。
 	go presets.EnsureResolved(context.Background(), presets.DefaultOptions())
-
-	go startupUpdateCheck(app, notifier, appVersion)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
@@ -141,6 +144,13 @@ func (h *updaterHolder) DownloadAndInstall(ctx context.Context) error {
 	return h.svc.DownloadAndInstall(ctx)
 }
 
+func (h *updaterHolder) Restart(ctx context.Context) error {
+	if h.svc == nil {
+		return errUpdaterNotReady
+	}
+	return h.svc.Restart(ctx)
+}
+
 // errUpdaterNotReady 覆盖"绑定前被调用"的理论窗口（与 autostartHolder 一致）。
 var errUpdaterNotReady = errors.New("updater not ready")
 
@@ -167,45 +177,25 @@ func initUpdater(app *application.App, appVersion string) {
 	}
 }
 
-// desktopAssetMatcher 先按 cc-select-desktop 前缀过滤（排除含相同平台子串的
-// CLI 资产），再交给默认平台/架构匹配。
+// 只匹配发布脚本中的三个更新制品，忽略 CLI、安装器和校验文件。
 func desktopAssetMatcher(req updater.CheckRequest, assets []github.ReleaseAsset) int {
-	filtered := make([]github.ReleaseAsset, 0, len(assets))
-	indexes := make([]int, 0, len(assets))
+	suffix := map[string]string{
+		"darwin/arm64":  "_darwin_arm64.zip",
+		"windows/amd64": "_windows_x64.zip",
+		"linux/amd64":   "_linux_x64.AppImage",
+	}[req.Platform+"/"+req.Arch]
+	if suffix == "" {
+		return -1
+	}
 	for i, a := range assets {
-		if strings.Contains(strings.ToLower(a.Name), "cc-select-desktop") {
-			filtered = append(filtered, a)
-			indexes = append(indexes, i)
+		tail, ok := strings.CutPrefix(a.Name, "cc-select-desktop_")
+		if !ok {
+			continue
+		}
+		version, ok := strings.CutSuffix(tail, suffix)
+		if ok && version != "" && !strings.Contains(version, "_") {
+			return i
 		}
 	}
-	if len(filtered) == 0 {
-		return -1
-	}
-	fi := github.DefaultAssetMatcher(req, filtered)
-	if fi < 0 {
-		return -1
-	}
-	return indexes[fi]
-}
-
-// startupUpdateCheck 启动静默检查（FR-006，prefs.autoUpdateCheck 控制）：
-// 有新版本时经系统通知提醒（托盘形态下不开窗也可见）。
-func startupUpdateCheck(app *application.App, notifier *notifications.NotificationService, appVersion string) {
-	if appVersion == "dev" {
-		return // dev 构建无版本可比
-	}
-	p, err := prefs.Load()
-	if err != nil || !p.LoadDesktop().AutoUpdateCheck {
-		return
-	}
-	time.Sleep(3 * time.Second) // 等应用事件循环就绪再发通知
-	rel, err := app.Updater.Check(context.Background())
-	if err != nil || rel == nil {
-		return
-	}
-	_ = notifier.SendNotification(notifications.NotificationOptions{
-		ID:    "update-available",
-		Title: "CC Select",
-		Body:  i18n.T("desktop.update.available", rel.Version),
-	})
+	return -1
 }

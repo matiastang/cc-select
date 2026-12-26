@@ -6,7 +6,6 @@ import (
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
-	"github.com/cc-select/cc-select/internal/secrets"
 	"github.com/spf13/cobra"
 )
 
@@ -43,11 +42,6 @@ var modeCmd = &cobra.Command{
 		fmt.Fprintln(cmd.OutOrStdout(), i18n.T("cli.mode.set", m))
 		return nil
 	},
-}
-
-// migrateSecretsFn 是迁移注入点：生产用系统 keychain，测试换 FakeStore。
-var migrateSecretsFn = func(cfg *config.Config) (int, []string) {
-	return secrets.MigrateAll(secrets.New(), cfg)
 }
 
 func init() {

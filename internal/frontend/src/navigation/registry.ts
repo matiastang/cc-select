@@ -31,14 +31,13 @@ function module(
   titleKey: string,
   icon: LucideIcon,
   render: () => JSX.Element,
-  desktopOnly = false,
 ): NavModule {
   return {
     route,
     titleKey,
     icon,
     render,
-    desktopOnly,
+    desktopOnly: route === "#/desktop",
     navTestId: `nav-${route.replace("#/", "")}`,
   };
 }
@@ -50,7 +49,7 @@ export function buildNavModules({ desktop, renderers }: BuildOptions): NavModule
     module("#/security", "nav.security", ShieldCheck, renderers.security),
   ];
   if (desktop && renderers.desktop) {
-    mods.push(module("#/desktop", "nav.desktop", Monitor, renderers.desktop, true));
+    mods.push(module("#/desktop", "nav.desktop", Monitor, renderers.desktop));
   }
   mods.push(module("#/general", "nav.general", Palette, renderers.general));
   mods.push(module("#/about", "nav.about", Info, renderers.about));

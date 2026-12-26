@@ -3,6 +3,8 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,6 +41,7 @@ func TestAutostartSync_EnableDisableMapping(t *testing.T) {
 }
 
 func TestAutostartSync_FailurePropagatesAndRollsBackPrefs(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
 	fa := &fakeAutostart{enableErr: errString("managed by policy")}
 	store := &fakePrefsStore{}
 	h := newDesktopAPI(desktopAPIOptions{
@@ -59,5 +62,39 @@ func TestAutostartSync_FailurePropagatesAndRollsBackPrefs(t *testing.T) {
 	}
 	if len(store.saved) != 0 {
 		t.Fatal("prefs 不得落盘（UI 与实际一致）")
+	}
+}
+
+func TestAppImageLoginUsesPersistentPath(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("APPDIR", filepath.Join(root, ".mount"))
+	img := filepath.Join(root, "CC Select 100%.AppImage")
+	t.Setenv("APPIMAGE", img)
+	if err := os.WriteFile(img, []byte("app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	gui := filepath.Join(os.Getenv("APPDIR"), "usr", "bin", "cc-select-desktop")
+	if svc := appImageLogin("/other/app", root); svc != nil {
+		t.Fatal("inherited APPIMAGE")
+	}
+	svc := appImageLogin(gui, root)
+	if svc == nil {
+		t.Fatal("expected AppImage service")
+	}
+	if err := svc.Enable(); err != nil {
+		t.Fatal(err)
+	}
+	login := filepath.Join(root, "autostart", "cc-select.desktop")
+	b, err := os.ReadFile(login)
+	if err != nil || !strings.Contains(string(b), "100%%.AppImage") || strings.Contains(string(b), ".mount") {
+		t.Fatalf("entry %s %v", b, err)
+	}
+	for range 2 {
+		if err := svc.Disable(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(login); !os.IsNotExist(err) {
+		t.Fatal("entry not removed")
 	}
 }

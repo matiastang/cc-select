@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import i18n from "../../i18n";
 import { CheckUpdateButton } from "./CheckUpdateButton";
@@ -171,5 +171,61 @@ describe("CheckUpdateButton", () => {
     renderWithI18n(<CheckUpdateButton />);
     fireEvent.click(await screen.findByTestId("update-now-button"));
     expect(await screen.findByTestId("update-error-card")).toHaveTextContent("boom");
+  });
+
+  it("暂存后等待确认，重启失败可重试且无需重新下载", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res({ hasUpdate: true, latestVersion: "1.2.3" }))
+      .mockResolvedValueOnce(res({ status: "staged", toVersion: "1.2.3" }))
+      .mockResolvedValueOnce(res({ error: "helper failed" }, false))
+      .mockResolvedValueOnce(res({}));
+    renderWithI18n(<CheckUpdateButton />);
+    fireEvent.click(await screen.findByTestId("update-now-button"));
+    const restart = await screen.findByRole("button", { name: /重启并应用/ });
+    expect(screen.queryByTestId("update-installed-card")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(restart);
+    expect(await screen.findByRole("alert")).toHaveTextContent("helper failed");
+    fireEvent.click(screen.getByRole("button", { name: /重启并应用/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(
+      fetchMock.mock.calls
+        .slice(2)
+        .every(([url, opts]) => url.endsWith("/update/restart") && opts.method === "POST"),
+    ).toBe(true);
+  });
+
+  it("关闭自动检查后启动和定时器均不查询，仍可手动查询", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith("/desktop/settings")
+        ? res({ autoUpdateCheck: false })
+        : res({ hasUpdate: true, latestVersion: "1.2.3" }),
+    );
+    vi.useFakeTimers();
+    try {
+      renderWithI18n(<CheckUpdateButton desktop />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6 * 3600 * 1000);
+      });
+      expect(fetchMock.mock.calls.filter(([url]) => url.includes("update/check"))).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    expect(await screen.findByTestId("update-now-button")).toHaveTextContent("1.2.3");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/update/check");
+  });
+  it("桌面自动查询显式标识，手动检查失败可以重新查询", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res({ autoUpdateCheck: true }))
+      .mockResolvedValueOnce(res({ hasUpdate: false }))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(res({ currentVersion: "1.2.3", hasUpdate: false }));
+    renderWithI18n(<CheckUpdateButton desktop />);
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/update/check?auto=1"));
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("offline");
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    expect(await screen.findByText(/已是最新/)).toHaveTextContent("1.2.3");
   });
 });

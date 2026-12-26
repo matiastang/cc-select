@@ -15,6 +15,7 @@ import {
   placeholdersIn,
 } from "../../presets/presets";
 import type { EnvFieldValues } from "./EnvFieldEditor";
+const EMPTY_ENV: EnvFieldValues = Object.freeze({});
 const PROVIDERS_API = `${API_BASE}/providers`;
 
 function emptySettings(): Record<string, unknown> {
@@ -47,6 +48,8 @@ export function useProviderDraft(props: JsonFormProps) {
   const [presetDetail, setPresetDetail] = useState<PresetDetail | null>(null);
 
   const [settings, setSettings] = useState<Record<string, unknown>>(emptySettings);
+  const [revision, setRevision] = useState<string>();
+  const [loaded, setLoaded] = useState(!isEdit);
   const [loading, setLoading] = useState(isEdit);
   const [err, setErr] = useState("");
   // Load presets and provider detail on mount.
@@ -63,6 +66,8 @@ export function useProviderDraft(props: JsonFormProps) {
           const detail = await fetchProvider(props.id);
           if (cancelled) return;
 
+          setRevision(detail.revision);
+          setLoaded(true);
           setName(detail.name || detail.id);
           setIsolationMode((detail.isolationMode as IsolationMode) || "");
           setSettings(settingsForEdit(detail));
@@ -91,6 +96,11 @@ export function useProviderDraft(props: JsonFormProps) {
     if (requestedPreset === CUSTOM_PRESET_ID) {
       setPresetId(requestedPreset);
       setPresetDetail(null);
+      setSettings((prev) => {
+        const env = { ...(prev.env as EnvFieldValues) };
+        for (const field of AUTH_FIELDS) delete env[field];
+        return { ...prev, env };
+      });
       requestPreset(null);
       return;
     }
@@ -117,6 +127,9 @@ export function useProviderDraft(props: JsonFormProps) {
   }, [requestedPreset]);
 
   return {
+    revision,
+    loaded,
+    isEdit,
     id,
     setId,
     name,
@@ -136,7 +149,27 @@ export function useProviderDraft(props: JsonFormProps) {
     setErr,
   };
 }
+// A changed target must not inherit either credential, even when JSON moves it between fields.
+function clearInheritedAuth(before: EnvFieldValues, next: EnvFieldValues) {
+  const old = AUTH_FIELDS.map((field) => before[field]).filter(Boolean);
+  for (const field of AUTH_FIELDS) {
+    if (old.includes(next[field])) delete next[field];
+  }
+}
+
+// Missing env is allowed for OAuth. Never discard individual malformed fields on save.
+function validEnv(value: unknown): value is EnvFieldValues | undefined {
+  return (
+    value === undefined ||
+    (value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((v) => typeof v === "string"))
+  );
+}
+
 export function useProviderFields({
+  isEdit,
   settings,
   setSettings,
   presetDetail,
@@ -147,17 +180,12 @@ export function useProviderFields({
   const [lastSavedJson, setLastSavedJson] = useState("");
   const jsonEditingRef = useRef(false);
 
-  const env = useMemo<EnvFieldValues>(() => {
-    const s = settings.env;
-    if (s && typeof s === "object" && !Array.isArray(s)) {
-      const out: EnvFieldValues = {};
-      for (const [k, v] of Object.entries(s)) {
-        if (typeof v === "string") out[k] = v;
-      }
-      return out;
-    }
-    return {};
-  }, [settings]);
+  const parsedEnv = useMemo(
+    () => (validEnv(settings.env) ? (settings.env ?? {}) : null),
+    [settings.env],
+  );
+  const jsonProblem = jsonError || (parsedEnv === null ? t("errors.invalidEnv") : "");
+  const env = parsedEnv ?? EMPTY_ENV;
 
   const authField = useMemo(() => {
     return (env._auth_field as string) || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
@@ -178,18 +206,14 @@ export function useProviderFields({
     return raw;
   }, [env, authField]);
 
-  // 必填/重要字段：preset 声明的 requiredVars（排除认证字段，由当前 authField 决定） +
-  // 当前 auth 字段 + Base URL。
-  // 这些字段即使清空也保留在 JSON 中，并在保存时校验。
+  // OAuth relies on the preset requirements alone. Other providers use the selected auth field.
   const requiredEnvKeys = useMemo(() => {
-    const set = new Set<string>(["ANTHROPIC_BASE_URL", authField]);
-    if (presetDetail) {
-      presetDetail.requiredVars
-        .filter((k) => !(AUTH_FIELDS as readonly string[]).includes(k))
-        .forEach((k) => set.add(k));
+    const set = new Set<string>(oauth ? [] : ["ANTHROPIC_BASE_URL", authField]);
+    for (const key of presetDetail?.requiredVars ?? []) {
+      if (!(AUTH_FIELDS as readonly string[]).includes(key)) set.add(key);
     }
     return set;
-  }, [presetDetail, authField]);
+  }, [presetDetail, authField, oauth]);
 
   // Sync jsonText from settings whenever settings changes (unless user is typing JSON).
   useEffect(() => {
@@ -202,6 +226,11 @@ export function useProviderFields({
     }
   }, [settings, lastSavedJson]);
 
+  // In a new custom form the key may be typed before the first URL.
+  const initialUrlPending = useRef(!isEdit);
+  const bindTarget = () => {
+    initialUrlPending.current = false;
+  };
   const updateEnv = (patch: EnvFieldValues) => {
     setSettings((prev) => {
       const nextEnv = { ...(prev.env as EnvFieldValues) };
@@ -213,6 +242,12 @@ export function useProviderFields({
           nextEnv[k] = v;
         }
       }
+      if (
+        "ANTHROPIC_BASE_URL" in patch &&
+        nextEnv.ANTHROPIC_BASE_URL !== env.ANTHROPIC_BASE_URL &&
+        (presetDetail || !initialUrlPending.current)
+      )
+        clearInheritedAuth(env, nextEnv);
       return { ...prev, env: nextEnv };
     });
   };
@@ -222,18 +257,15 @@ export function useProviderFields({
   };
 
   const handleApiKeyChange = (value: string) => {
+    if (env.ANTHROPIC_BASE_URL) bindTarget();
     updateEnv({ [authField]: value });
   };
 
-  const handleAuthFieldChange = (newAuthField: string) => {
+  const handleAuthFieldChange = (selection: string) => {
+    const newAuthField = selection || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
     setSettings((prev) => {
       const prevEnv = { ...(prev.env as EnvFieldValues) };
-      const oldKey = authField;
-      const value = prevEnv[oldKey] || "";
-      delete prevEnv[oldKey];
-      // 如果旧值只是模板占位符，迁移后会导致输入框为空但校验失败；
-      // 这种情况下清空，让用户重新输入。
-      prevEnv[newAuthField] = placeholdersIn(value).length > 0 ? "" : value;
+      if (newAuthField !== authField) clearInheritedAuth(env, prevEnv);
       prevEnv._auth_field = newAuthField;
       return { ...prev, env: prevEnv };
     });
@@ -251,6 +283,19 @@ export function useProviderFields({
       if (typeof parsed !== "object" || Array.isArray(parsed) || parsed === null) {
         setJsonError(t("errors.jsonObject"));
         return;
+      }
+      if (!validEnv(parsed.env)) {
+        setJsonError(t("errors.invalidEnv"));
+        return;
+      }
+      if (parsed.env) {
+        const nextField =
+          parsed.env._auth_field || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
+        if (parsed.env.ANTHROPIC_BASE_URL !== env.ANTHROPIC_BASE_URL || nextField !== authField) {
+          clearInheritedAuth(env, parsed.env);
+          setJsonText(JSON.stringify(parsed, null, 2));
+        }
+        if (parsed.env.ANTHROPIC_BASE_URL) bindTarget();
       }
       setJsonError("");
       setSettings(parsed);
@@ -277,7 +322,8 @@ export function useProviderFields({
     apiKey,
     requiredEnvKeys,
     jsonText,
-    jsonError,
+    jsonError: jsonProblem,
+    bindTarget,
     handleFieldChange,
     handleApiKeyChange,
     handleAuthFieldChange,
@@ -288,16 +334,18 @@ export function useProviderFields({
 }
 function settingsForEdit(detail: ProviderDetail) {
   const loadedSettings = (detail.settings || emptySettings()) as Record<string, unknown>;
-  // Ensure env exists.
-  if (!loadedSettings.env || typeof loadedSettings.env !== "object") {
-    loadedSettings.env = {};
-  }
+  if (!validEnv(loadedSettings.env)) return loadedSettings;
+  loadedSettings.env ??= {};
   // Seed form meta fields from persisted provider metadata so edits keep the same auth/api format.
   const loadedEnv = loadedSettings.env as Record<string, string>;
   if (detail.apiFormat && !loadedEnv._api_format) {
     loadedEnv._api_format = detail.apiFormat;
   }
-  if (detail.authField && !loadedEnv._auth_field) {
+  // Legacy CLI profiles can have a key without auth metadata. Infer it only on load
+  // so clearing the field later cannot switch to a different credential.
+  if (!loadedEnv.ANTHROPIC_AUTH_TOKEN && loadedEnv.ANTHROPIC_API_KEY) {
+    loadedEnv._auth_field = "ANTHROPIC_API_KEY";
+  } else if (detail.authField && !loadedEnv._auth_field) {
     loadedEnv._auth_field = detail.authField;
   }
   return loadedSettings;

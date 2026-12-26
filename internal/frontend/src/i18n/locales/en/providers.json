@@ -53,7 +53,7 @@
     "unsetOption": "(unset)",
     "jsonLabel": "settings.json (final submitted content)",
     "loadingRealConfig": "Loading real config from disk…",
-    "oauthNotice": "Official Claude uses OAuth login — no API key needed. Run `ccs use claude-official` and follow the login flow."
+    "oauthNotice": "This provider uses OAuth. No API key is required."
   },
   "presetCategory": {
     "official": "Official",
@@ -63,9 +63,15 @@
     "third_party": "Third Party",
     "custom": "Custom"
   },
+  "retry": "Retry",
   "errors": {
+    "listFailed": "Unable to load providers.",
+    "emptyVariable": "Environment variable name cannot be empty",
+    "conflict": "This provider changed elsewhere. Copy your draft and reopen the editor before applying changes.",
+    "saveOffline": "Save failed. Check the connection and try again.",
     "missingId": "Missing id (short identifier, e.g. glm)",
     "jsonParse": "JSON parse failed: {{message}}",
+    "invalidEnv": "env must be an object with string values. Please correct the JSON.",
     "jsonObject": "settings must be a JSON object",
     "saveFailed": "Save failed ({{status}})",
     "loadFailed": "Load failed ({{status}})",

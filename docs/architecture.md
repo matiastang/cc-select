@@ -72,12 +72,12 @@ Claude Code 默认只读一份全局配置 `~/.claude/settings.json`。当用户
 
 背景：实测确认 claude 启动时优先用 `~/.claude/settings.json` 的 env、**覆盖** shell 环境变量（见 [工程细节 §6](./engineering-decisions.md#6-为何改用-claude_config_dir)）。所以 export `ANTHROPIC_*` 对 claude 无效。改用 claude 官方支持的 `CLAUDE_CONFIG_DIR`——指向独立目录后，claude 读该目录的 `settings.json`，隔离且生效。
 
-- **普通 provider**：`export CLAUDE_CONFIG_DIR=~/.cc-select/profiles/<id>`（该目录的 `settings.json` 含 X 的 env）
+- **普通 provider** 通过 `CLAUDE_CONFIG_DIR` 指向对应的隔离目录，各模式路径见第 4 节。
 - **官方 provider**（`claude-official`）：`unset CLAUDE_CONFIG_DIR`，让 claude 回默认 `~/.claude`（复用用户既有登录态/全局配置）
 
 shell 集成机制（`eval` 注入）不变，只是注入的变量从"一堆 ANTHROPIC_*"换成"一个 `CLAUDE_CONFIG_DIR`"。
 
-> **隔离粒度（双模式）**：`CLAUDE_CONFIG_DIR` 重定位的是整个家目录，默认会把对话历史/插件/全局非 env 配置也一并隔离。cc-select 提供两种粒度，默认 **Mode B（仅 settings.json 隔离）**：profile 目录除真实 `settings.json` 外，其余条目软链回 `~/.claude` 共享；深度用户可切回 **Mode A（全隔离）**。机制、边界与切换见 [隔离粒度设计](./isolation-modes.md) 与 [工程细节 §7](./engineering-decisions.md#7-隔离粒度全隔离-vs-仅-settingsjson-隔离双模式)。
+> 默认模式共享历史，仅隔离设置。Full 保留独立目录，proxy 使用本地路由。详见 [隔离粒度设计](./isolation-modes.md)。
 
 ### 3.1 跨平台约束（满足 Q6：macOS/Linux/Windows）
 
@@ -94,47 +94,32 @@ shell 集成机制（`eval` 注入）不变，只是注入的变量从"一堆 AN
 
 ---
 
-## 4. 数据模型（元信息索引 + profile 真值 + 偏好，三层）
+<a id="4-数据模型元信息索引-profile-真值-偏好三层"></a>
 
-配置分三层存储（都 JSON，原子写；providers.json/profile 文件 0600、prefs.json 0600）：
+## 4. 数据模型与保存顺序
 
-**① providers.json（元信息索引）** `~/.cc-select/providers.json`：存 id/name、per-provider 隔离模式覆盖，以及创建时选用的 **preset / API 格式 / 认证字段**元信息，**不含 env、不含 token**。
+配置默认位于 `~/.cc-select`。JSON 文件分别原子写入，服务商与偏好变更在同一把文件锁下执行。
 
-```json
-{
-  "providers": {
-    "glm": {
-      "id": "glm",
-      "name": "智谱 GLM",
-      "preset": "zhipu-glm",
-      "apiFormat": "anthropic",
-      "authField": "ANTHROPIC_AUTH_TOKEN"
-    },
-    "claude-official": { "id": "claude-official", "name": "Claude 官方" },
-    "deepseek": { "id": "deepseek", "name": "DeepSeek", "preset": "deepseek" }
-  }
-}
-```
+| 文件 | 内容 |
+|---|---|
+| `providers.json` | 供应商 ID、名称、隔离模式覆盖、预设、认证字段、API 格式及 env 声明。`profileMode` 标识上次保存的布局，`generation` 区分同名重建和重复保存。旧记录允许缺少这两个字段。 |
+| `profiles/<id>/settings.json` | Full 模式的运行设置，保留手工设置和独立历史。 |
+| `runtime/<id>/settings-only/settings.json` | 从全局设置合并非 env 字段，使用供应商自己的 env。 |
+| `runtime/<id>/proxy/…/settings.json` | 代理运行设置。env 仅含本地路由地址。终端隔离目录使用终端标识的摘要，原值通过 shell 注入。 |
+| `prefs.json` | 全局模式、语言、钥匙串开关和桌面偏好。模式优先级依次为单次 `--mode`、供应商覆盖、全局偏好和默认的 settings-only。 |
 
-`preset`、`apiFormat`、`authField` 仅用于创建/编辑时回填表单，不影响 `use` 时的生效逻辑。实际 env 真值保存在 profile settings.json 中。预设模板由 `internal/presets` 包内置管理（Go 代码编译进二进制），展开后的 env 经 `profile.Sync` 写入 profile。
+官方供应商没有独立目录。旧记录仅有运行配置时，首次切换代理先按钥匙串偏好迁移 env。偏好或密钥读取失败会阻止相关保存。语言初始化可单独回退，帮助和版本命令仍可用。
 
-**② profile settings.json（env 真值，claude 读这个）** `~/.cc-select/profiles/<id>/settings.json`：含该 provider 的 env（可能含敏感 token）。官方 provider 无 profile（切它 = unset `CLAUDE_CONFIG_DIR`）。**Mode B（默认）** 下，该目录还会用链接（Unix 软链 / Windows junction）共享 `~/.claude` 的其余条目（历史/插件/命令/agent/skill/MCP…），且 settings.json = 全局 `~/.claude/settings.json` 的 **env 整体替换**为 provider env；**Mode A** 下目录只有 settings.json。详见 [隔离粒度设计](./isolation-modes.md)。
+### 凭据和并发编辑
 
-```json
-{
-  "env": {
-    "ANTHROPIC_BASE_URL": "https://open.bigmodel.cn/api/anthropic",
-    "ANTHROPIC_AUTH_TOKEN": "your-token",
-    "ANTHROPIC_MODEL": "glm-5.2"
-  }
-}
-```
+钥匙串默认关闭。开启后，声明中的 `ANTHROPIC_AUTH_TOKEN` 和 `ANTHROPIC_API_KEY` 使用带版本的引用。**Full 和 settings-only 的运行文件仍需写入可供 Claude 读取的明文**。关闭该选项不会自动把已有引用转回明文。详见 [技术选型](./tech-stack.md)。
 
-**③ prefs.json（cc-select 自身偏好）** `~/.cc-select/prefs.json`：存全局偏好，包括 `isolationMode`（`settings-only`=Mode B 默认 ｜ `full`=Mode A）与 `language`（en/zh）。**per-provider 覆盖**存于 `providers.json` 的 `Provider.IsolationMode`（缺省=继承全局）；优先级：一次性 `--mode` > provider > 全局 > 默认(Mode B)。缺文件即默认值。
+1. 详情接口根据供应商声明与运行文件原始字节计算 `revision`，随后才将运行时凭据还原为已保存的引用。列表不返回敏感字段值。
+2. 编辑器带回版本。服务端在锁内重新读取并校验，不匹配时返回 HTTP 409，界面保留草稿。旧客户端未传版本时仍可保存，无法获得这项冲突保护。
+3. CLI 和 Web 共用 `app.SaveProvider`。校验引用的供应商、字段及目标地址后，暂存新密钥，再构造运行文件并发布声明。声明写入失败时恢复原文件并撤销暂存。提交后尽力移除失效的版本化引用，保留兼容旧格式的条目。
+4. 删除时先提交声明变更，再清理目录。目录删除失败时尝试恢复声明。多文件和系统钥匙串之间没有跨进程崩溃恢复日志。
 
-> 关系：providers.json 是权威目录（谁存在、叫什么、per-provider 隔离模式）；profile 目录是 claude 实际读的运行时配置；prefs.json 是全局偏好（隔离模式、语言等）。add/edit/use/web 通过统一的 `profile.Sync(id, env, mode)` 构造 profile 目录——mode 由 `prefs.ResolveMode(一次性, provider, 全局)` 三级解析（Mode B 合并 settings + 链接共享，Mode A 仅写 env）——再写 providers.json；remove 先删 profile 目录、再删 providers.json 条目。
->
-> **API key 存储方式**：当前实现把 token 明文写入 profile settings.json（文件 0600、目录 0700）。代码中已保留 keychain 占位机制（`$keychain:cc-select:<provider>:<var>`）与 `internal/secrets` 抽象，可作为后续升级安全存储的路径。详见 [技术选型 - 存储格式](./tech-stack.md#4-存储格式json-两层元信息-profile-真值q3)。
+列表使用单次请求的配置快照，直连模式逐项读取对应运行文件。代理模式从声明取得上游，避免路由地址变化导致编辑时丢失供应商配置。
 
 ---
 
@@ -168,25 +153,15 @@ GUI 专门做 provider 的可视化配置（增删改查）。
 
 ## 6. 配置生效语义（满足 R8，必须讲清）
 
-引入 GUI 后，配置和切换分属两个进程，会带来一个和纯命令行不同的心智模型问题：
+GUI 保存供应商时会更新声明和所选布局的运行文件。各终端仍使用各自的 `CLAUDE_CONFIG_DIR` 和路由身份。GUI 无法修改父终端的环境变量。
 
-> 在 GUI 里改了某个 provider 的配置后，**已经在运行、或已经 `ccs` 选过的终端，会自动跟着变吗？**
+| 操作 | 生效范围 |
+|---|---|
+| 编辑当前布局的供应商 | 使用该运行文件的终端下次启动 Claude 时读取新值。运行中是否即时加载取决于字段与客户端版本。 |
+| 修改布局或全局默认模式 | 在目标终端重新执行 `ccs use <id>` 以切换运行目录。 |
+| 通过代理切换路由 | 后续请求按该终端的路由表选择上游，其他终端保持原路由。 |
 
-**答：不会，也不应该会。** 这是 shell 级隔离的必然结果。
-
-- GUI 改的是**磁盘上**的 profile settings.json；
-- 终端里 `ccs use glm` 当时已 `export CLAUDE_CONFIG_DIR` 指向该 profile 目录。新机制下，下次该终端启动 claude 时会读 profile 目录的 settings.json——所以**若 GUI 改了同一个 profile，新启动的 claude 会吃到新值**（无需重新 `ccs use`）；但**已在运行的 claude 进程**不会变（进程已加载配置）。
-
-| 你改/做的 | 影响谁 | 何时生效 |
-|---|---|---|
-| 在 GUI 里改 provider 配置 | 改的是 profile settings.json | 该 profile 对应终端**下次启动 claude** 时生效 |
-| 在终端里 `ccs use glm` | 只影响**这个终端** | 立即（CLAUDE_CONFIG_DIR 指向 glm profile） |
-
-所以心智模型：**换服务商要 `ccs use <name>`；改某服务商配置后，重启该终端的 claude 即可吃到新配置。**
-
-这与全局切换工具不同（它们改全局文件，所有终端重启 claude 都吃新配置），但这是 `cc-select` 追求"shell 级隔离"的代价，是 feature 不是 bug。可选的体验优化：GUI 改完 provider 后提示"已在使用的终端需重新 `ccs use <name>` 生效"——但**不自动同步**，自动同步反而会破坏隔离语义。
-
-验收用例见 [验收测试](./acceptance-tests.md)。
+`current` 优先查询当前终端的有效路由，找不到时使用 `CC_SELECT_ACTIVE`。配置范围和重读行为见 [验收测试](./acceptance-tests.md)。
 
 ---
 

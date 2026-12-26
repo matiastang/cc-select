@@ -14,7 +14,7 @@ func ValidateReferences(id string, env, stored map[string]string) error {
 			continue
 		}
 		if (k != "ANTHROPIC_AUTH_TOKEN" && k != "ANTHROPIC_API_KEY") ||
-			id == "" || v != stored[k] || config.KeychainService(v) != ServiceFor(id, k) ||
+			id == "" || v != stored[k] || !ownsReference(id, k, v) ||
 			env["ANTHROPIC_BASE_URL"] != stored["ANTHROPIC_BASE_URL"] {
 			return errors.New("saved key cannot be reused here; enter a new key")
 		}

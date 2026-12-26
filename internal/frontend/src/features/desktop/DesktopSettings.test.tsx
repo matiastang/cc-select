@@ -297,4 +297,39 @@ describe("DesktopSettings", () => {
     await waitFor(() => expect(screen.getByTestId("desktop-cli-error")).toBeVisible());
     expect(box.checked).toBe(true); // 回滚：服务端未落盘
   });
+
+  it.each(["managed", "newer", "unversioned"])(
+    "保护现有 %s CLI，避免展示可执行的替换操作",
+    async (installBlocked) => {
+      const cli = {
+        installedPath: "/opt/bin/cc-select",
+        installedVersion: "0.2.0",
+        updateAvailable: false,
+        installBlocked,
+      };
+      mockRoutes({
+        "/desktop/info": [{ ok: true, status: 200, body: INFO(cli) }],
+        "/desktop/settings": [{ ok: true, status: 200, body: DEFAULT_SETTINGS }],
+      });
+      render(<DesktopSettings />);
+      expect(await screen.findByTestId("desktop-cli-protected")).toBeVisible();
+      expect(screen.queryByTestId("desktop-cli-install")).toBeNull();
+    },
+  );
+
+  it("设置加载失败不得使用默认设置发出全量更新", async () => {
+    const f = mockRoutes({
+      "/desktop/info": [
+        {
+          ok: true,
+          status: 200,
+          body: INFO({ installedPath: null, installedVersion: null, updateAvailable: false }),
+        },
+      ],
+      "/desktop/settings": [{ ok: false, status: 500, body: { error: "invalid" } }],
+    });
+    render(<DesktopSettings />);
+    expect(await screen.findByTestId("desktop-autostart-toggle")).toBeDisabled();
+    expect(f.mock.calls.every(([, opts]) => !opts?.method)).toBe(true);
+  });
 });

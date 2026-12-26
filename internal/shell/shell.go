@@ -12,6 +12,7 @@ package shell
 import (
 	"fmt"
 	"strings"
+	"text/template"
 
 	"github.com/cc-select/cc-select/internal/i18n"
 )
@@ -73,4 +74,36 @@ func For(s Shell) (Emitter, error) {
 // JoinChanges 把多个变更的 Emit 结果拼成一段语句串（实现复用）。
 func JoinChanges(parts []string) string {
 	return strings.Join(parts, "")
+}
+
+// 各 shell 独立定义语法和字面量转义，操作顺序和引用语义保持一致。
+type syntax struct {
+	set, setIfUnset, setRef, unset string
+	quote                          func(string) string
+}
+
+func (s syntax) emit(changes []Change) string {
+	var b strings.Builder
+	for _, c := range changes {
+		switch c.Op {
+		case OpSet:
+			fmt.Fprintf(&b, s.set, c.Name, s.quote(c.Value))
+		case OpSetIfUnset:
+			fmt.Fprintf(&b, s.setIfUnset, c.Name, c.Name, s.quote(c.Value))
+		case OpSetRef:
+			fmt.Fprintf(&b, s.setRef, c.Name, c.Value)
+		case OpUnset:
+			fmt.Fprintf(&b, s.unset, c.Name)
+		}
+	}
+	return b.String()
+}
+
+func renderInit(t *template.Template, binaryPath, comment string) string {
+	var b strings.Builder
+	data := map[string]string{"BinaryPath": binaryPath, "Comment": comment}
+	if err := t.Execute(&b, data); err != nil {
+		return ""
+	}
+	return b.String()
 }

@@ -1,8 +1,10 @@
+import { ModeOptions } from "../mode-routes/ModeOptions";
 import { useId, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { IsolationMode } from "../../types";
 import { API_BASE } from "../../constants";
-import { CUSTOM_PRESET_ID, applyPresetTemplate, placeholdersIn } from "../../presets/presets";
+import { CUSTOM_PRESET_ID, placeholdersIn } from "../../presets/presets";
 import { useProviderDraft, useProviderFields, type JsonFormProps } from "./useProviderForm";
 import { PresetSelect } from "./PresetSelect";
 import { EnvFieldEditor } from "./EnvFieldEditor";
@@ -25,99 +27,38 @@ export function JsonForm(props: JsonFormProps) {
 
   const form = useProviderDraft(props);
   const fields = useProviderFields(form);
-  const {
-    id,
-    setId,
-    name,
-    setName,
-    isolationMode,
-    presetId,
-    requestedPreset,
-    presetDetail,
-    settings,
-    loading,
-    err,
-    setErr,
-  } = form;
-  const { env, authField, apiFormat, jsonError, requiredEnvKeys } = fields;
+  const { id, setId, name, setName, requestedPreset, loading, err, setErr } = form;
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const validate = (): boolean => {
-    if (!isEdit && !id.trim()) {
-      setErr(t("errors.missingId"));
-      return false;
-    }
-
-    // 合并 preset 模板（如果有）与当前 env 得到待校验的最终 env。
-    const mergedEnv = !isEdit && presetDetail ? applyPresetTemplate(presetDetail, env) : { ...env };
-    const missing = Array.from(requiredEnvKeys).filter((key) => {
-      const val = mergedEnv[key] || "";
-      return val === "" || placeholdersIn(val).length > 0;
-    });
-    if (missing.length > 0) {
-      setErr(t("errors.missingRequired", { vars: missing.join(", ") }));
-      return false;
-    }
-
-    if (jsonError) {
-      setErr(jsonError);
-      return false;
-    }
-    return true;
-  };
-
+  const [saving, setSaving] = useState(false);
   const submit = async () => {
     setErr("");
-    if (!validate()) return;
+    if (!validate({ form, fields }, isEdit, t)) return;
 
-    const isPresetMode = presetId !== CUSTOM_PRESET_ID;
-    const apiKeyValue = env[authField] || "";
-
-    const baseBody = {
-      name,
-      isolationMode,
-      apiFormat,
-      authField,
-    };
-
-    let body: Record<string, unknown>;
-    if (!isEdit && isPresetMode) {
-      // Preset 模式下后端用 preset + apiKey + overrides 重新生成 settings。
-      const overrides: Record<string, string> = {};
-      for (const [k, v] of Object.entries(env)) {
-        if (k === authField || k === "_api_format" || k === "_auth_field") continue;
-        overrides[k] = v;
+    const body = providerPayload({ form, fields });
+    setSaving(true);
+    try {
+      const response = await fetch(isEdit ? `${PROVIDERS_API}/${props.id}` : PROVIDERS_API, {
+        method: isEdit ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          isEdit ? { ...body, revision: form.revision } : { id: id.trim(), ...body },
+        ),
+      });
+      if (isEdit && response.status === 409) {
+        setErr(t("errors.conflict"));
+        return;
       }
-      body = { ...baseBody, preset: presetId, apiKey: apiKeyValue, overrides };
-    } else {
-      // 编辑时提交原始快照，防止后端套用变更后的模板或恢复已删除字段。
-      const cleanEnv = { ...env };
-      delete cleanEnv._api_format;
-      delete cleanEnv._auth_field;
-      body = {
-        ...baseBody,
-        preset: isPresetMode ? presetId : undefined,
-        settings: { ...settings, env: cleanEnv },
-      };
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        setErr(result.error || t("errors.saveFailed", { status: response.status }));
+        return;
+      }
+      props.onSaved();
+    } catch {
+      setErr(t("errors.saveOffline"));
+    } finally {
+      setSaving(false);
     }
-
-    const r = isEdit
-      ? await fetch(`${PROVIDERS_API}/${props.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      : await fetch(PROVIDERS_API, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: id.trim(), ...body }),
-        });
-
-    if (!r.ok) {
-      const j = await r.json().catch(() => ({}));
-      setErr(j.error || t("errors.saveFailed", { status: r.status }));
-      return;
-    }
-    props.onSaved();
   };
 
   return (
@@ -156,7 +97,9 @@ export function JsonForm(props: JsonFormProps) {
         />
       </FormField>
 
-      <Credentials form={form} fields={fields} providerId={props.id} />
+      <fieldset disabled={!!fields.jsonError} className="flex min-w-0 flex-col gap-4">
+        <Credentials form={form} fields={fields} providerId={props.id} />
+      </fieldset>
       <AdvancedFields
         form={form}
         fields={fields}
@@ -173,7 +116,7 @@ export function JsonForm(props: JsonFormProps) {
         <Button
           data-testid="provider-save-button"
           onClick={submit}
-          disabled={loading || !!requestedPreset}
+          disabled={loading || !form.loaded || saving || !!requestedPreset}
         >
           {t("save", { ns: "common" })}
         </Button>
@@ -189,6 +132,56 @@ type SectionProps = {
   form: ReturnType<typeof useProviderDraft>;
   fields: ReturnType<typeof useProviderFields>;
 };
+
+function providerPayload({ form, fields }: SectionProps) {
+  const { name, isolationMode, presetId, settings } = form;
+  const { env, authField, apiFormat, oauth } = fields;
+  // The wizard already applied the template. Reapplying it would undo explicit deletions.
+  const cleanEnv = { ...env };
+  delete cleanEnv._api_format;
+  delete cleanEnv._auth_field;
+  return {
+    name,
+    isolationMode,
+    apiFormat,
+    authField: oauth ? undefined : authField,
+    preset: presetId !== CUSTOM_PRESET_ID ? presetId : undefined,
+    settings: { ...settings, env: cleanEnv },
+  };
+}
+
+function validate(
+  { form, fields }: SectionProps,
+  isEdit: boolean,
+  t: TFunction<"providers">,
+): boolean {
+  const { id, setErr } = form;
+  const { env, requiredEnvKeys, jsonError } = fields;
+  if (!isEdit && !id.trim()) {
+    setErr(t("errors.missingId"));
+    return false;
+  }
+
+  if (jsonError) {
+    setErr(jsonError);
+    return false;
+  }
+  if (Object.keys(env).some((key) => !key.trim())) {
+    setErr(t("errors.emptyVariable"));
+    return false;
+  }
+
+  const missing = Array.from(requiredEnvKeys).filter((key) => {
+    const val = env[key] || "";
+    return val === "" || placeholdersIn(val).length > 0;
+  });
+  if (missing.length > 0) {
+    setErr(t("errors.missingRequired", { vars: missing.join(", ") }));
+    return false;
+  }
+
+  return true;
+}
 
 function Credentials({ form, fields, providerId }: SectionProps & { providerId?: string }) {
   const { t } = useTranslation("providers");
@@ -245,7 +238,14 @@ function Credentials({ form, fields, providerId }: SectionProps & { providerId?:
       )}
       {!loading && !requestedPreset && !oauth && (
         <div className="flex items-end">
-          <ProbeButton providerId={providerId} env={() => ({ ...env, [authField]: apiKey })} />
+          <ProbeButton
+            providerId={providerId}
+            env={() => ({
+              ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL,
+              ANTHROPIC_MODEL: env.ANTHROPIC_MODEL,
+              [authField]: apiKey,
+            })}
+          />
         </div>
       )}
     </>
@@ -273,11 +273,9 @@ function AdvancedFields({
     env,
     authField,
     apiFormat,
-    apiKey,
     jsonText,
     jsonError,
     handleFieldChange,
-    handleApiKeyChange,
     handleAuthFieldChange,
     handleApiFormatChange,
     handleJsonChange,
@@ -299,19 +297,18 @@ function AdvancedFields({
           label={t("form.presetLabel")}
         />
 
-        <EnvFieldEditor
-          preset={presetDetail}
-          values={env}
-          onChange={handleFieldChange}
-          apiKey={apiKey}
-          onApiKeyChange={handleApiKeyChange}
-          apiFormat={apiFormat}
-          onApiFormatChange={handleApiFormatChange}
-          authField={authField}
-          onAuthFieldChange={handleAuthFieldChange}
-          hideApiKey
-        />
-
+        <fieldset disabled={!!jsonError} className="min-w-0">
+          <EnvFieldEditor
+            preset={presetDetail}
+            values={env}
+            onChange={handleFieldChange}
+            onTargetBlur={fields.bindTarget}
+            apiFormat={apiFormat}
+            onApiFormatChange={handleApiFormatChange}
+            authField={authField}
+            onAuthFieldChange={handleAuthFieldChange}
+          />
+        </fieldset>
         <FormField label={t("form.modeLabel")} htmlFor={modeControlId}>
           <Select
             id={modeControlId}
@@ -321,8 +318,7 @@ function AdvancedFields({
             aria-label={t("form.modeLabel")}
           >
             <option value="">{t("mode.inherit")}</option>
-            <option value="settings-only">{t("mode.settingsOnly")}</option>
-            <option value="full">{t("mode.full")}</option>
+            <ModeOptions />
           </Select>
         </FormField>
 

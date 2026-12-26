@@ -1,19 +1,19 @@
 // 浮层/反馈类基件：Radix 无头原语（Dialog/Tabs/Switch/Tooltip）+ 自研
 // （Progress/Stepper/Toast）。自研件为可访问性等价实现（role/aria 齐全），
 // 规避 Radix Toast 的手势/定时器机制对老 webview 与 jsdom 的确定性风险。
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import { X } from "lucide-react";
+import { ToastContext, type ToastKind, type ToastContextValue } from "./useToast";
 import { cn } from "../../lib/cn";
 
 /* ---------------------------------- Dialog --------------------------------- */
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
-export const DialogClose = DialogPrimitive.Close;
 
 type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>;
 
@@ -69,10 +69,6 @@ export const DialogDescription = React.forwardRef<
   />
 ));
 DialogDescription.displayName = "DialogDescription";
-
-export function DialogFooter({ className, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("mt-5 flex items-center justify-end gap-2", className)} {...rest} />;
-}
 
 /* ----------------------------------- Tabs ---------------------------------- */
 
@@ -140,28 +136,6 @@ Switch.displayName = "Switch";
 
 export function TooltipProvider({ children }: { children: React.ReactNode }) {
   return <TooltipPrimitive.Provider delayDuration={200}>{children}</TooltipPrimitive.Provider>;
-}
-
-export function Tooltip({
-  label,
-  children,
-}: {
-  label: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <TooltipPrimitive.Root>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-      <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content
-          sideOffset={6}
-          className="z-50 rounded-md border border-border bg-card px-2 py-1 text-xs text-text shadow-md"
-        >
-          {label}
-        </TooltipPrimitive.Content>
-      </TooltipPrimitive.Portal>
-    </TooltipPrimitive.Root>
-  );
 }
 
 /* --------------------------------- Progress -------------------------------- */
@@ -241,24 +215,10 @@ export function Stepper({ steps, current, className, ...rest }: StepperProps) {
 
 /* ---------------------------------- Toast ---------------------------------- */
 
-export type ToastKind = "info" | "success" | "error";
-
-export interface ToastItem {
+interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;
-}
-
-interface ToastContextValue {
-  toast: (t: { kind?: ToastKind; message: string; durationMs?: number }) => void;
-}
-
-const ToastContext = createContext<ToastContextValue | null>(null);
-
-export function useToast(): ToastContextValue {
-  const ctx = useContext(ToastContext);
-  if (!ctx) throw new Error("useToast must be used within ToastProvider");
-  return ctx;
 }
 
 const TOAST_STYLES: Record<ToastKind, string> = {

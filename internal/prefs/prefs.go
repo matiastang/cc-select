@@ -125,15 +125,21 @@ func Load() (*Prefs, error) {
 		}
 		return nil, fmt.Errorf(i18n.T("errors.prefs.read"), err)
 	}
-	var pr Prefs
+	var pr *Prefs
 	if err := json.Unmarshal(data, &pr); err != nil {
 		return nil, fmt.Errorf(i18n.T("errors.prefs.parse"), p, err)
 	}
-	return &pr, nil
+	if pr == nil {
+		return nil, fmt.Errorf(i18n.T("errors.prefs.parse"), p, i18n.E("errors.web.settingsMustBeObject"))
+	}
+	return pr, nil
 }
 
 // Save 以原子方式写入偏好：先写同目录临时文件（0600），再 rename 覆盖。
 func Save(pr *Prefs) error {
+	if pr == nil {
+		return i18n.E("errors.web.settingsMustBeObject")
+	}
 	p, err := path()
 	if err != nil {
 		return fmt.Errorf(i18n.T("errors.prefs.path"), err)

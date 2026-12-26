@@ -1166,12 +1166,7 @@ func TestKeychain_DefaultOffAndExplicitEnable(t *testing.T) {
 
 	// 存量明文。
 	os.WriteFile(cfgPath, []byte(`{"providers":{"glm":{"id":"glm","env":{"ANTHROPIC_AUTH_TOKEN":"sk-plain"}}}}`), 0o600)
-	orig := migrateSecretsFn
-	migrateSecretsFn = func(cfg *config.Config) (int, []string) {
-		return secrets.MigrateAll(secrets.NewFake(), cfg)
-	}
-	defer func() { migrateSecretsFn = orig }()
-
+	useProviderStore(t, secrets.NewFake())
 	// 显式开启 → 存量迁移。
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/keychain", strings.NewReader(`{"enabled":true}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -1210,11 +1205,7 @@ func TestSave_WithKeychainEnabledPlaceholders(t *testing.T) {
 	// resolvePlaceholders → SecretGetter）必须共用同一个 FakeStore。任一环节落到
 	// 真实 keychain，测试就随环境翻转——开发机登录钥匙串恰有同名条目会假通过。
 	fake := secrets.NewFake()
-	origEnv := migrateSecretsEnvFn
-	migrateSecretsEnvFn = func(id string, env map[string]string) (int, []string) {
-		return secrets.MigrateEnv(fake, id, env)
-	}
-	defer func() { migrateSecretsEnvFn = origEnv }()
+	useProviderStore(t, fake)
 	origGetter := profile.SecretGetter
 	profile.SecretGetter = fake.Get
 	defer func() { profile.SecretGetter = origGetter }()

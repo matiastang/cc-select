@@ -1,3 +1,4 @@
+import { ModeOptions } from "./ModeOptions";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { IsolationMode } from "../../types";
@@ -6,10 +7,11 @@ import { Card, FormField, Select } from "../../components/ui";
 type GlobalModeCardProps = {
   mode: IsolationMode;
   loading: boolean;
+  saving: boolean;
   onChange: (mode: IsolationMode) => void;
 };
 
-export function GlobalModeCard({ mode, loading, onChange }: GlobalModeCardProps) {
+export function GlobalModeCard({ mode, loading, saving, onChange }: GlobalModeCardProps) {
   const { t } = useTranslation("providers");
   const controlId = useId();
 
@@ -24,13 +26,12 @@ export function GlobalModeCard({ mode, loading, onChange }: GlobalModeCardProps)
           <Select
             id={controlId}
             data-testid="global-mode-select"
+            disabled={saving}
             value={mode}
             onChange={(e) => onChange(e.target.value as IsolationMode)}
             aria-label={t("globalModeTitle")}
           >
-            <option value="settings-only">{t("mode.settingsOnly")}</option>
-            <option value="full">{t("mode.full")}</option>
-            <option value="proxy">{t("mode.proxy")}</option>
+            <ModeOptions />
           </Select>
         </FormField>
       )}

@@ -33,6 +33,14 @@ jobs:
       - name: Install frontend deps
         run: cd internal/frontend && npm ci
 
+      - name: Frontend unit tests and coverage
+        run: cd internal/frontend && npm run coverage
+
+      - name: Quality gate tests and coverage
+        run: |
+          go test -count=1 -coverprofile=coverage-tools.out ./tools/qualitygate
+          go run ./tools/qualitygate coverage --metric tools-statements-min --input coverage-tools.out
+
       - name: Test desktop release aggregation
         run: python3 scripts/test_desktop_release.py
 
@@ -59,7 +67,9 @@ jobs:
       # Wails desktop 需要原生 SDK 和 CGO，在 macOS 单独执行竞态检查。
       - name: Desktop race tests
         if: runner.os == 'macOS'
-        run: go test -race -count=1 ./desktop
+        run: |
+          go test -race -count=1 -coverprofile=coverage-desktop.out ./desktop
+          go run ./tools/qualitygate coverage --metric desktop-statements-min --input coverage-desktop.out
 
       - name: Build
         env:
@@ -75,7 +85,7 @@ jobs:
       # 覆盖率棘轮（specs/005-quality-gates FR-011）：仅 Linux 跑一次，避免三平台重复。
       # mkdir：go test -coverprofile 不建父目录（CI 检出无 bin/，首跑即败的教训）。
       # go list | grep -v 排除 node_modules 的 flatted Go 移植（无 go.mod 边界，插桩失败）。
-      # 前端阈值由 vitest thresholds 在下方 coverage 运行中自校验。
+      # 前端覆盖率在 lint job 安装依赖后独立执行。
       - name: Coverage ratchet (Go)
         if: runner.os == 'Linux'
         run: |

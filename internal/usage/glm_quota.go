@@ -2,9 +2,7 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,38 +31,6 @@ func (glmQuota) Match(baseURL string) bool {
 }
 
 func (glmQuota) Query(ctx context.Context, env map[string]string, opts *probe.Options) (*Report, error) {
-	token := strings.TrimSpace(env["ANTHROPIC_AUTH_TOKEN"])
-	if token == "" {
-		return nil, fmt.Errorf("missing ANTHROPIC_AUTH_TOKEN")
-	}
-	base := strings.TrimRight(strings.TrimSpace(env["ANTHROPIC_BASE_URL"]), "/")
-	endpoint, err := rebuildEndpoint(base, "/api/monitor/usage/quota/limit")
-	if err != nil {
-		return nil, err
-	}
-
-	client := probe.NewClient(opts)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", token)
-	req.Header.Set("Accept-Language", "en-US,en")
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, sanitizeErr(err, token)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUsageBody))
-	if err != nil {
-		return nil, sanitizeErr(err, token)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, sanitizeErr(fmt.Errorf("quota endpoint status %d", resp.StatusCode), token)
-	}
-
 	var payload struct {
 		Data struct {
 			Limits []struct {
@@ -73,8 +39,8 @@ func (glmQuota) Query(ctx context.Context, env map[string]string, opts *probe.Op
 			} `json:"limits"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, sanitizeErr(err, token)
+	if err := getUsageJSON(ctx, env, opts, "quota", quotaRequest, &payload); err != nil {
+		return nil, err
 	}
 
 	now := time.Now().UTC()
@@ -102,4 +68,20 @@ func rebuildEndpoint(base, path string) (string, error) {
 		return "", fmt.Errorf("invalid base URL: %s", base)
 	}
 	return u.Scheme + "://" + u.Host + path, nil
+}
+
+func quotaRequest(ctx context.Context, base, token string) (*http.Request, error) {
+	endpoint, err := rebuildEndpoint(base, "/api/monitor/usage/quota/limit")
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", token)
+	req.Header.Set("Accept-Language", "en-US,en")
+	req.Header.Set("Content-Type", "application/json")
+	return req, nil
 }

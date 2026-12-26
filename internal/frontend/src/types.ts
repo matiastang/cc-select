@@ -1,4 +1,4 @@
-import { APIFormat, AuthField, Preset, PresetDetail } from "./presets/presets";
+import { APIFormat, AuthField } from "./presets/presets";
 
 export type Provider = {
   id: string;
@@ -11,6 +11,7 @@ export type Provider = {
 
 // ProviderDetail corresponds to backend GET /providers/{id}: includes raw settings.json from disk.
 export type ProviderDetail = {
+  revision?: string;
   id: string;
   name: string;
   settings: unknown;
@@ -21,5 +22,3 @@ export type ProviderDetail = {
 };
 
 export type IsolationMode = "" | "settings-only" | "full" | "proxy";
-
-export type { Preset, PresetDetail };

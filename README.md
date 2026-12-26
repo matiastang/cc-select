@@ -93,15 +93,20 @@ After an update, already-running processes (including a running `cc-select gui`)
 
 ## Desktop app
 
-Besides the Web GUI (`cc-select gui`), a native desktop app built with [Wails v3](https://v3.wails.io) is available from GitHub Releases:
+Download the [Wails v3](https://v3.wails.io) desktop app from [GitHub Releases](https://github.com/matiastang/cc-select/releases).
 
-- `cc-select-desktop_<version>_darwin_arm64.zip` — macOS (Apple Silicon; unsigned on first releases: right-click → Open)
-- `cc-select-desktop_<version>_windows_x64.zip` — Windows (SmartScreen may prompt on first run — "More info" → "Run anyway")
-- `cc-select-desktop_<version>_linux_x64.AppImage` — Linux
+| Platform | Download |
+|---|---|
+| macOS (Apple Silicon) | `cc-select-desktop_<version>_darwin_arm64.zip` contains `CC Select.app` |
+| Windows x64 | `cc-select-desktop_<version>_windows_x64.zip` contains only `CC Select.exe`. The optional installer is a separate `cc-select-desktop_<version>_windows_x64-installer.exe`. |
+| Linux x64 | `cc-select-desktop_<version>_linux_x64.AppImage`. Make the file executable before launching it. |
 
-The desktop app shares the exact same UI, data (`~/.cc-select/`), and language preferences as the CLI and Web GUI. Extras: system-tray menu (click a provider to copy `ccs use <id>` — switching still happens in your terminal, preserving per-shell isolation), one-click **Install ccs to PATH** in the app's Desktop section, in-app self-update (same GitHub Releases channel), optional launch-at-login and close-to-tray. All desktop preferences live in the same `prefs.json` and are toggled in the app.
+The desktop app uses the same interface as the Web GUI. It shares provider data and language preferences with the CLI in `~/.cc-select/`. Under **Desktop**, you can enable launch at login and keep the app in the tray when you close the window. Selecting a provider in the tray copies `ccs use <id>`. Run it in the terminal you want to switch.
 
-Build from source: `make desktop-build` (run `./bin/cc-select-desktop`) or `make desktop-package` (installable bundle). Dev workflow: [desktop/README.md](desktop/README.md).
+- Turning off **Check for updates on launch** also stops periodic checks. You can still select **Check for updates** in the header. **Update now** downloads and verifies the update. Select **Restart and apply** to finish. If the restart fails, retry it without downloading again.
+- Select **Install ccs to PATH** to install the bundled `cc-select` executable. Complete shell integration below to use `ccs`. The app leaves newer CLI versions, symbolic links and recognized package-managed installs in place. Update Homebrew or Scoop installs through the original package manager. Replacing an unrecognized executable requires confirmation.
+
+Build from source with `make desktop-build` and run `./bin/cc-select-desktop`. Use `make desktop-package` for packaging. See [desktop/README.md](desktop/README.md).
 
 ## Quick start
 
@@ -142,6 +147,8 @@ You can also add a provider from the CLI:
 cc-select add glm
 ```
 
+If another window saves the same provider first, the editor keeps your draft and reports a conflict. Copy your changes, reopen the provider to load the latest settings, then reapply them. For providers that use a key, reenter it after changing the base URL or authentication field, before testing or saving.
+
 ### 3. List providers
 
 ```bash
@@ -168,7 +175,7 @@ A child process cannot modify its parent shell's environment. `cc-select` theref
 1. The `cc-select` binary prints shell statements (notably `export CLAUDE_CONFIG_DIR=...`).
 2. The `ccs()` shell function (injected by `cc-select init`) `eval`s those statements in the current shell.
 
-`cc-select use <provider>` exports `CLAUDE_CONFIG_DIR` to point at an isolated profile directory (`~/.cc-select/profiles/<provider>/settings.json`). Claude Code reads the env from that directory, giving per-terminal provider isolation.
+For a custom provider, `ccs use <provider>` sets `CLAUDE_CONFIG_DIR` to the profile directory for the selected mode. Claude Code reads `settings.json` from that directory when it starts.
 
 ## Isolation modes
 
@@ -208,7 +215,9 @@ The `route` subcommands are designed to work without the wrapper — they only w
 
 ## Security note
 
-API keys are currently stored **in plaintext** inside `~/.cc-select/profiles/<id>/settings.json` (file permissions `0600`, directory `0700`). This is the same risk level as `~/.claude/settings.json`. Exception: in Mode P a profile file holds only the local proxy address — real tokens live in `providers.json` and are used by the routing daemon (keychain placeholders supported). A keychain-backed storage upgrade is planned; the placeholder mechanism and `internal/secrets` package are already in place.
+System keychain storage is **off by default**, so `~/.cc-select/providers.json` can contain plaintext credentials. Enabling it under **Security** in the Web GUI or desktop app migrates only `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from this file. While enabled, cc-select stores versioned `$keychain:` references for new and migrated credentials. Turning the setting off leaves existing references in place.
+
+In `full` and `settings-only` modes, Claude Code still needs the credentials **in plaintext** in the active profile’s `settings.json`. In `proxy` mode, the local router uses the provider credentials and keeps them out of that mode’s runtime file. If an older profile stores its environment variables only in `settings.json`, the first switch to `proxy` imports them into the provider registry using your current keychain preference.
 
 ## Build
 
@@ -218,6 +227,8 @@ make test     # run Go unit tests
 make vet      # run go vet
 make e2e      # run Playwright e2e tests
 make check    # run all static checks (format, type, lint, scripts, mod tidy)
+make quality-coverage       # Go internal packages and frontend
+go test -race -cover ./desktop  # desktop tests, requires the native build environment
 ```
 
 ## Development

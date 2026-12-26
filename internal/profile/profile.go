@@ -187,11 +187,20 @@ func Exists(id string) (bool, error) {
 // ReadEnv 读出某 profile settings.json 的 env（供 use 预览 / web 展示键名 / edit 合并旧值用）。
 // 不存在或无 env 字段返回空 map + nil。
 func ReadEnv(id string) (map[string]string, error) {
-	p, err := Path(id)
+	cfg, err := config.Load()
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(p)
+	return ReadEnvFor(id, cfg.Providers[id].ProfileMode)
+}
+
+// ReadEnvFor reads runtime edits using the layout from a caller's declaration snapshot.
+func ReadEnvFor(id string, mode prefs.Mode) (map[string]string, error) {
+	dir, err := RuntimeDir(id, mode, "")
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]string{}, nil

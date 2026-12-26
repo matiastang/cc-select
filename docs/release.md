@@ -101,10 +101,13 @@ Release workflow 完成后，按以下清单检查：
   - `checksums.txt`
 - 确认桌面端产物包含（v0.1.0 起）：
   - `cc-select-desktop_<version>_darwin_arm64.zip`
-  - `cc-select-desktop_<version>_windows_x64.zip`
+  - `cc-select-desktop_<version>_windows_x64.zip` 解压后顶层仅有 `CC Select.exe`
+  - 若生成 NSIS 安装器，单独提供 `cc-select-desktop_<version>_windows_x64-installer.exe`，不参与自动更新匹配
   - `cc-select-desktop_<version>_linux_x64.AppImage`
   - `cc-select-desktop_<version>_manifest.json`
   - `SHA256SUMS`
+
+在隔离环境分别使用三平台的旧版本验证升级。记录原版本、目标版本和重启后实际版本，确认配置保留。关闭自动检查后手动下载，验证暂存、确认重启、失败重试和系统自启。Linux 检查 AppImage 挂载目录中的 GUI 不会被识别为 CLI。已有更高版本或由包管理器维护的 CLI 应保持不变。
 
 ### 3.2 Homebrew Tap
 

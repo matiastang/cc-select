@@ -144,8 +144,9 @@ func unauthorized(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusUnauthorized)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"error": map[string]any{
-			"type":    "cc_select_unauthorized",
-			"message": "unknown terminal token; run `ccs use <provider>` (proxy mode) in your shell before launching claude; a bare `claude` start also requires clearing legacy ANTHROPIC_* env in ~/.claude/settings.json",
+			"type": "cc_select_unauthorized",
+			"message": "unknown terminal token; run `ccs use <provider>` (proxy mode) in your shell before launching claude; " +
+				"a bare `claude` start also requires clearing legacy ANTHROPIC_* env in ~/.claude/settings.json",
 		},
 	})
 }

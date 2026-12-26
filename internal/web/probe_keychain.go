@@ -25,7 +25,7 @@ func resolveProbeAuth(id string, env map[string]string) error {
 		if !config.IsKeychainPlaceholder(env[field]) {
 			continue
 		}
-		value, err := profile.SecretGetter(secrets.ServiceFor(id, field))
+		value, err := profile.SecretGetter(config.KeychainService(env[field]))
 		if err != nil || value == "" {
 			return errors.New("cannot read saved key")
 		}

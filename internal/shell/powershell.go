@@ -2,7 +2,6 @@ package shell
 
 import (
 	_ "embed"
-	"fmt"
 	"strings"
 	"text/template"
 )
@@ -27,21 +26,13 @@ type PowerShellEmitter struct{}
 // Emit 生成可被 Invoke-Expression 执行的语句。
 // PowerShell 单引号串内部的单引号转义为两个单引号（”）。
 func (PowerShellEmitter) Emit(changes []Change) string {
-	var b strings.Builder
-	for _, c := range changes {
-		switch c.Op {
-		case OpSet:
-			fmt.Fprintf(&b, "$env:%s = %s\n", c.Name, pwshSingleQuote(c.Value))
-		case OpSetIfUnset:
-			fmt.Fprintf(&b, "if (-not $env:%s) { $env:%s = %s }\n", c.Name, c.Name, pwshSingleQuote(c.Value))
-		case OpSetRef:
-			fmt.Fprintf(&b, "$env:%s = \"$env:%s\"\n", c.Name, c.Value)
-		case OpUnset:
-			// -ErrorAction SilentlyContinue：变量不存在时不报错（幂等清理）。
-			fmt.Fprintf(&b, "Remove-Item Env:\\%s -ErrorAction SilentlyContinue\n", c.Name)
-		}
-	}
-	return b.String()
+	return syntax{
+		set:        "$env:%s = %s\n",
+		setIfUnset: "if (-not $env:%s) { $env:%s = %s }\n",
+		setRef:     "$env:%s = \"$env:%s\"\n",
+		unset:      "Remove-Item Env:\\%s -ErrorAction SilentlyContinue\n",
+		quote:      pwshSingleQuote,
+	}.emit(changes)
 }
 
 // pwshInitComment 刻意保持 ASCII-only（英文）。cc-select init 的输出会被 shell 重定向
@@ -52,15 +43,7 @@ const pwshInitComment = "# ccs is the short alias for cc-select: use is injected
 
 // InitSnippet 渲染 PowerShell 版 ccs 函数。
 func (PowerShellEmitter) InitSnippet(binaryPath string) string {
-	var b strings.Builder
-	data := map[string]string{
-		"BinaryPath": binaryPath,
-		"Comment":    pwshInitComment,
-	}
-	if err := pwshTmpl.Execute(&b, data); err != nil {
-		return ""
-	}
-	return b.String()
+	return renderInit(pwshTmpl, binaryPath, pwshInitComment)
 }
 
 // pwshSingleQuote 把字符串转成 PowerShell 单引号字面量。

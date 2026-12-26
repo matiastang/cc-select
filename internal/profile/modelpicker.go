@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -65,4 +66,30 @@ func injectModelPicker(data []byte, plan config.ModelPlan, withModel bool) ([]by
 		return nil, fmt.Errorf(i18n.T("profile.serializeMergedSettings"), err)
 	}
 	return out, nil
+}
+
+// 仅更新或删除与上次模型清单完全一致的选项，保留用户定制的字段和 model。
+func updateGeneratedPicker(merged, previous []byte, next config.ModelPlan) ([]byte, error) {
+	var prior claudeSettings
+	if len(previous) == 0 || json.Unmarshal(previous, &prior) != nil {
+		return merged, nil
+	}
+	plan := config.ModelPlanFromEnv(prior.Env)
+	if len(plan.Entries) == 0 {
+		return merged, nil
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(merged, &settings); err != nil {
+		return nil, err
+	}
+	current, _ := json.Marshal(settings["modelPicker"])
+	generated, _ := json.Marshal(buildPickerBlock(plan))
+	if !bytes.Equal(current, generated) {
+		return merged, nil
+	}
+	if len(next.Entries) > 0 {
+		return injectModelPicker(merged, next, false)
+	}
+	delete(settings, "modelPicker")
+	return json.MarshalIndent(settings, "", "  ")
 }

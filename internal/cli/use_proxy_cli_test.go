@@ -120,14 +120,11 @@ func TestUse_ProxyThenSettingsOnly_RestoresProviderEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubEnsure(t, "127.0.0.1:48270", nil)
-	// 迁移与占位解析都走 FakeStore（严禁测试触碰真实 keychain）。
+	// 占位解析走 FakeStore（严禁测试触碰真实 keychain）。
 	store := secrets.NewFake()
-	origMig := migrateSecretsFn
-	migrateSecretsFn = func(cfg *config.Config) (int, []string) { return secrets.MigrateAll(store, cfg) }
 	origGet := profile.SecretGetter
 	profile.SecretGetter = func(svc string) (string, error) { return store.Get(svc) }
 	t.Cleanup(func() {
-		migrateSecretsFn = origMig
 		profile.SecretGetter = origGet
 	})
 

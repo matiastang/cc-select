@@ -1,3 +1,4 @@
+import "../../i18n";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { KeychainCard } from "./KeychainCard";
@@ -28,5 +29,27 @@ describe("KeychainCard", () => {
     fireEvent.click(box);
     await waitFor(() => expect(screen.getByTestId("keychain-error")).toBeVisible());
     expect(box.checked).toBe(false); // 未被误置为已开启
+  });
+
+  it.each([500, 200])("读取失败或响应不完整时禁止写入，重试后反映保存值 (%s)", async (status) => {
+    mockFetchSequence([
+      { ok: status === 200, status, body: {} },
+      { ok: true, status: 200, body: { enabled: true } },
+      { ok: true, status: 200, body: { enabled: false } },
+      { ok: true, status: 200, body: { enabled: true, migrated: 2 } },
+    ]);
+    render(<KeychainCard />);
+    const box = screen.getByTestId("keychain-toggle");
+    expect(box).toBeDisabled();
+    await screen.findByRole("alert");
+    expect(box).toBeDisabled();
+    fireEvent.click(screen.getByRole("button"));
+    await waitFor(() => expect(box).toBeChecked());
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(box);
+    await waitFor(() => expect(box).not.toBeChecked());
+    fireEvent.click(box);
+    expect(await screen.findByTestId("keychain-notice")).toHaveTextContent("2");
+    expect(box).toBeChecked();
   });
 });

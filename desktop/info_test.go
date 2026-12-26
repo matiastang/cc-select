@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 )
 
@@ -19,6 +20,7 @@ type fakeCliDetector struct {
 func (f *fakeCliDetector) Detect() (string, string, bool) { return f.path, f.version, f.found }
 
 func TestDesktopInfo_ResponseShape(t *testing.T) {
+	path := filepath.Join(t.TempDir(), cliFileName())
 	cases := []struct {
 		name    string
 		det     *fakeCliDetector
@@ -33,16 +35,20 @@ func TestDesktopInfo_ResponseShape(t *testing.T) {
 		},
 		{
 			name: "已装旧版可升级",
-			det:  &fakeCliDetector{found: true, path: "/usr/local/bin/cc-select", version: "0.0.7"},
+			det:  &fakeCliDetector{found: true, path: path, version: "0.0.7"},
 			wantCli: map[string]any{
-				"installedPath": "/usr/local/bin/cc-select", "installedVersion": "0.0.7", "updateAvailable": true,
+				"installedPath": path, "installedVersion": "0.0.7", "updateAvailable": true,
 			},
 		},
 		{
+			name:    "已安装更新的版本",
+			det:     &fakeCliDetector{found: true, path: path, version: "0.11.0"},
+			wantCli: map[string]any{"updateAvailable": false, "installBlocked": "newer"},
+		}, {
 			name: "已是最新",
-			det:  &fakeCliDetector{found: true, path: "/usr/local/bin/cc-select", version: "0.1.0"},
+			det:  &fakeCliDetector{found: true, path: path, version: "0.1.0"},
 			wantCli: map[string]any{
-				"installedPath": "/usr/local/bin/cc-select", "installedVersion": "0.1.0", "updateAvailable": false,
+				"installedPath": path, "installedVersion": "0.1.0", "updateAvailable": false,
 			},
 		},
 	}

@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-**This repository is post-MVP implementation.** `cc-select` is implemented as a Go CLI with an embedded local Web GUI.
+**This repository is post-MVP implementation.** `cc-select` is implemented as a Go CLI with an embedded web UI shared by the local server and Wails desktop client.
 
-- Language/runtime: **Go 1.24** + embedded web frontend (npm/TypeScript/React build).
+- Language/runtime: **Go 1.26** + embedded web frontend (npm/TypeScript/React build).
 - Build system: `Makefile` + GoReleaser + GitHub Actions.
 - Tests: `go test ./internal/...` + integration tests + Playwright e2e tests.
 
@@ -58,9 +58,9 @@ This is the same `eval "$(tool ...)"` pattern used by `nvm`, `pyenv`, and `diren
 
 2. **The shell wrapper** (`ccs()`) is injected by `cc-select init`. It runs `eval "$(cc-select use <provider>)"` so the exports land in the current shell.
 
-3. **Switching mechanism**: instead of exporting `ANTHROPIC_*` variables directly, `cc-select use X` exports `CLAUDE_CONFIG_DIR` to point at an isolated profile directory (`~/.cc-select/profiles/<id>/`). Claude Code reads the `settings.json` env from that directory. This avoids Claude Code's global `~/.claude/settings.json` overriding shell variables.
+3. **Switching mechanism**: instead of exporting `ANTHROPIC_*` variables directly, `cc-select use X` exports `CLAUDE_CONFIG_DIR` to point at an isolated profile directory (Full under `profiles/`, shared and proxy layouts under `runtime/`). Claude Code reads the `settings.json` env from that directory. This avoids Claude Code's global `~/.claude/settings.json` overriding shell variables.
 
-4. **`current` command** reads the shell's `$CC_SELECT_ACTIVE` env var (not the on-disk store), because the on-disk store is global/shared and would misreport which provider *this* shell is using.
+4. **`current`** looks up the current terminal in the proxy routing table and falls back to `$CC_SELECT_ACTIVE` when there is no route.
 
 ## Project layout
 
@@ -95,13 +95,12 @@ This is the same `eval "$(tool ...)"` pattern used by `nvm`, `pyenv`, and `diren
 - **Language**: Go (single static binary, cross-compilation, fast startup).
 - **GUI**: dual-form single frontend — local web (`cc-select gui`) + Wails v3 desktop share one codebase (specs/003 FR-015). Design system: shadcn/ui pattern (Radix + Tailwind 3.4 + lucide), tokens in `src/style.css` CSS variables.
 - **Presets**: single-source `internal/presets/presets.json` (embedded fallback + GitHub-raw remote hot-update, 24h TTL, schema-validated whole-bundle; `make check` runs presets-lint).
-- **Storage**: JSON files (`providers.json` + per-provider `settings.json`). Sensitive values should ideally be stored via keychain placeholders; the keychain infrastructure exists but the CLI/Web flows currently write plaintext tokens to profile `settings.json`.
+- **Storage** uses a JSON registry and per-mode settings. The optional system keychain protects standard credentials in the registry. Full and settings-only modes resolve them into plaintext runtime settings. Proxy mode resolves them in the router. See [architecture](docs/architecture.md).
 - **Shell support**: zsh/bash share one emitter; PowerShell emitter exists; fish is not yet supported.
 - **OS support**: macOS, Linux, Windows (PowerShell only; CMD is explicitly unsupported).
 
 ## Open decisions / known gaps
 
-- **API-key storage consistency**: `internal/secrets/` and keychain placeholders exist, but `add`/`edit`/`web` currently write plaintext `ANTHROPIC_AUTH_TOKEN` into profile `settings.json`. Decide whether to fully switch to keychain placeholders or accept plaintext with documented risks.
 - **PS1 integration**: `init` does not yet inject a prompt hook to display the active provider.
 - **Fish shell support**: only zsh/bash/PowerShell emitters exist.
 - **Windows validation**: PowerShell emitter + 升级 `$PROFILE`（BOM/加载）由 CI 的「Windows PowerShell integration」步骤覆盖（`.github/workflows/ci.yml`，windows-latest runner，默认不开 SAC）。

@@ -2,10 +2,13 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/cc-select/cc-select/internal/app"
@@ -13,7 +16,7 @@ import (
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/presets"
-	"github.com/cc-select/cc-select/internal/secrets"
+
 	"github.com/spf13/cobra"
 )
 
@@ -177,8 +180,7 @@ func interactivePresetSelect(r *bufio.Reader, out io.Writer) (string, error) {
 }
 
 func parseChoiceNumber(s string) (int, bool) {
-	var n int
-	_, err := fmt.Sscanf(s, "%d", &n)
+	n, err := strconv.Atoi(s)
 	return n, err == nil && n > 0
 }
 
@@ -196,7 +198,7 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 	out := map[string]string{}
 	for _, f := range flags {
 		key, value, ok := strings.Cut(f, "=")
-		if !ok || key == "" {
+		if !ok || strings.TrimSpace(key) == "" {
 			return nil, fmt.Errorf(i18n.T("cli.add.invalidFieldFlag"), f)
 		}
 		out[key] = value
@@ -204,56 +206,34 @@ func parseFieldFlags(flags []string) (map[string]string, error) {
 	return out, nil
 }
 
-// 交互阶段不持有配置锁，收集完成后再校验提交时的版本。
-// CLI 保存逻辑只在交互完成后进入。
-// readProviderInput 合并 flag 与交互式补全：flag 未提供的字段从 stdin 提示读取。
-// presetID 用于决定默认值和必填项。
+// promptValue 仅在没有显式输入时提示用户。非交互调用在 EOF 时可沿用模板默认值。
+func promptValue(r *bufio.Reader, out io.Writer, label, current, fallback string) (string, error) {
+	if current != "" {
+		return current, nil
+	}
+	if fallback != "" {
+		fmt.Fprintf(out, "%s [%s]: ", label, fallback)
+	} else {
+		fmt.Fprintf(out, "%s: ", label)
+	}
+	line, err := r.ReadString('\n')
+	if err != nil {
+		if fallback != "" && errors.Is(err, io.EOF) {
+			fmt.Fprintln(out)
+			return fallback, nil
+		}
+		return "", err
+	}
+	return cmp.Or(strings.TrimSpace(line), fallback), nil
+}
+
+// readProviderInput 按专用参数、--field、交互输入、模板默认值的顺序补全字段。
 func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, presetID string) (addFlags, error) {
-	// 默认 name 用 id。
-	if fl.name == "" {
-		fl.name = id
-	}
+	fl.name = cmp.Or(fl.name, id)
 	p, _ := presets.ByID(presetID)
-
-	prompt := func(label, cur, def string) (string, error) {
-		if cur != "" {
-			return cur, nil // flag 已提供，不交互
-		}
-		if def != "" {
-			fmt.Fprintf(out, "%s [%s]: ", label, def)
-		} else {
-			fmt.Fprintf(out, "%s: ", label)
-		}
-		line, err := r.ReadString('\n')
-		if err != nil {
-			if def != "" && (err.Error() == "EOF" || err.Error() == "unexpected EOF") {
-				fmt.Fprintln(out)
-				return def, nil
-			}
-			return "", err
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			return def, nil
-		}
-		return line, nil
-	}
-
-	fields, err := parseFieldFlags(fl.fields)
+	overrides, err := parseFieldFlags(fl.fields)
 	if err != nil {
 		return fl, err
-	}
-	overrides := make(map[string]string, len(fields))
-	for k, v := range fields {
-		overrides[k] = v
-	}
-
-	// baseURL / model 的覆盖值也可通过 --field 传入。
-	if fl.baseURL != "" {
-		overrides["ANTHROPIC_BASE_URL"] = fl.baseURL
-	}
-	if fl.model != "" {
-		overrides["ANTHROPIC_MODEL"] = fl.model
 	}
 	if fl.apiFormat != "" {
 		overrides["_api_format"] = fl.apiFormat
@@ -261,48 +241,37 @@ func readProviderInput(r *bufio.Reader, out io.Writer, fl addFlags, id string, p
 	if fl.authField != "" {
 		overrides["_auth_field"] = fl.authField
 	}
-
-	var err2 error
-	fl.baseURL, err2 = prompt(i18n.T("cli.add.prompts.baseURL"), fl.baseURL, p.EnvTemplate["ANTHROPIC_BASE_URL"])
-	if err2 != nil {
-		return fl, err2
-	}
-	if fl.baseURL != "" {
-		overrides["ANTHROPIC_BASE_URL"] = fl.baseURL
-	}
-
-	fl.model, err2 = prompt(i18n.T("cli.add.prompts.model"), fl.model, p.EnvTemplate["ANTHROPIC_MODEL"])
-	if err2 != nil {
-		return fl, err2
-	}
-	if fl.model != "" {
-		overrides["ANTHROPIC_MODEL"] = fl.model
-	}
-
-	// API Key：非 OAuth preset 必填。
-	if !p.OAuth {
-		if fl.apiKey == "" {
-			fmt.Fprint(out, i18n.T("cli.add.prompts.apiKey")+": ")
-			line, _ := r.ReadString('\n')
-			fl.apiKey = strings.TrimSpace(line)
-		}
-	}
-
-	// 自定义占位符（如 AWS_REGION）。
-	for _, key := range p.RequiredVars {
-		if key == string(p.AuthField) {
-			continue // 已由 apiKey 处理
-		}
-		if _, ok := overrides[key]; ok {
-			continue
-		}
-		def := p.EnvTemplate[key]
-		label := i18n.T("cli.add.prompts.customField", key)
-		val, err := prompt(label, "", def)
+	for _, field := range []struct {
+		key, label string
+		value      *string
+	}{
+		{"ANTHROPIC_BASE_URL", "cli.add.prompts.baseURL", &fl.baseURL},
+		{"ANTHROPIC_MODEL", "cli.add.prompts.model", &fl.model},
+	} {
+		current := cmp.Or(*field.value, overrides[field.key])
+		value, err := promptValue(r, out, i18n.T(field.label), current, p.EnvTemplate[field.key])
 		if err != nil {
 			return fl, err
 		}
-		overrides[key] = val
+		*field.value = value
+		overrides[field.key] = value
+	}
+	auth := cmp.Or(fl.authField, string(p.AuthField))
+	if !p.OAuth && fl.apiKey == "" && overrides[auth] == "" {
+		fmt.Fprint(out, i18n.T("cli.add.prompts.apiKey")+": ")
+		line, _ := r.ReadString('\n')
+		fl.apiKey = strings.TrimSpace(line)
+	}
+	for _, key := range p.RequiredVars {
+		if key == string(p.AuthField) {
+			continue
+		}
+		label := i18n.T("cli.add.prompts.customField", key)
+		value, err := promptValue(r, out, label, overrides[key], p.EnvTemplate[key])
+		if err != nil {
+			return fl, err
+		}
+		overrides[key] = value
 	}
 
 	fl.fields = nil
@@ -335,6 +304,19 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 	if len(missing) > 0 {
 		return fmt.Errorf(i18n.T("cli.add.requiredMissing"), id, presets.FormatMissing(missing))
 	}
+	if len(fl.removeFields) > 0 {
+		for _, k := range fl.removeFields {
+			delete(env, k)
+		}
+		p, _ := presets.ByID(fl.preset)
+		if err := validateEditedEnv(id, p, cmp.Or(fl.authField, string(p.AuthField)), env); err != nil {
+			return err
+		}
+	}
+	return saveProviderEnv(a, id, fl, providerMode, env)
+}
+
+func saveProviderEnv(a *app.App, id string, fl addFlags, providerMode prefs.Mode, env map[string]string) error {
 	release, err := config.Lock()
 	if err != nil {
 		return err
@@ -355,15 +337,6 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 // writeProvider 按解析后的隔离模式构建 profile（SyncProfile），并把 id/name + env 真值 + 模式覆盖 + preset 元数据记入 providers.json。
 // env 含明文敏感值（token）。供 add/edit 共用。
 func writeProvider(a *app.App, id, name string, env map[string]string, providerMode prefs.Mode, presetID, apiFormat, authField string) error {
-	// 钥匙串开关显式开启（默认关）时，保存路径把敏感值占位化（产品决策 2026-08-29）。
-	if err := secrets.ValidateReferences(id, env, a.Config.Providers[id].Env); err != nil {
-		return err
-	}
-	if a.Prefs != nil && a.Prefs.KeychainEnabled {
-		if _, failed := migrateEnvFn(id, env); len(failed) > 0 {
-			return fmt.Errorf("%s %s", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, ", "))
-		}
-	}
 	if name == "" {
 		name = id
 	}
@@ -380,9 +353,4 @@ func writeProvider(a *app.App, id, name string, env map[string]string, providerM
 		return fmt.Errorf(i18n.T("cli.add.profileWriteFailed"), err)
 	}
 	return nil
-}
-
-// migrateEnvFn 是单 env 迁移注入点：生产用系统 keychain，测试换 FakeStore。
-var migrateEnvFn = func(providerID string, env map[string]string) (int, []string) {
-	return secrets.MigrateEnv(secrets.New(), providerID, env)
 }
