@@ -44,7 +44,7 @@
 - [x] T028 [US4] 工具质量门禁异常路径 tools/qualitygate
 - [x] T029 [US4] 处理重复、未用导出和存量豁免 quality-baseline.json
 - [x] T030 [US4] 多语言文档、静态资源与基线回流 README.md、docs/language、internal/web/assets
-- [ ] T031 [US4] 全量回归、复审和验收证据 docs/acceptance-tests.md
+- [x] T031 [US4] 全量回归、复审和验收证据 docs/acceptance-tests.md
 
 ## Dependencies & Execution Order
 

@@ -1,6 +1,6 @@
 # Feature Specification · 007 配置可靠性与回归保障
 
-**Feature Branch** `codex/007-review-reliability` · 2026-12-26 · 已核对范围
+**Feature Branch** `codex/007-review-reliability` · 2026-12-26 · [本地验收完成，实机升级待验证](../../docs/codereview/2026-12-26-007-acceptance.md)
 **Input** R14，基于 baa702f 的项目审阅。先定义验收，再逐项测试驱动实施，每项独立提交。
 
 ## User Scenarios & Testing
