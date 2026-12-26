@@ -97,3 +97,24 @@ describe("changing a credential target", () => {
     expect(get("provider-api-key-input")).toHaveValue("new");
   });
 });
+
+it("submits the loaded revision, preserving edits on a concurrent update", async () => {
+  const onSaved = await edit({ revision: "v1" });
+  calls.mockResolvedValueOnce(Response.json({ error: "server conflict" }, { status: 409 }));
+  change("provider-name-input", "Draft name");
+  save();
+  await waitFor(() => expect(calls.mock.lastCall![1]?.method).toBe("PUT"));
+  expect(JSON.parse(calls.mock.lastCall![1].body).revision).toBe("v1");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/changed.*reopen/i);
+  expect(get("provider-name-input")).toHaveValue("Draft name");
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+it("keeps the draft and restores the save button if submission loses the connection", async () => {
+  const onSaved = await edit({ revision: "v1" });
+  calls.mockRejectedValueOnce(new TypeError("offline"));
+  save();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/save failed/i);
+  expect(get("provider-save-button")).toBeEnabled();
+  expect(onSaved).not.toHaveBeenCalled();
+});

@@ -26,74 +26,38 @@ export function JsonForm(props: JsonFormProps) {
 
   const form = useProviderDraft(props);
   const fields = useProviderFields(form);
-  const {
-    id,
-    setId,
-    name,
-    setName,
-    isolationMode,
-    presetId,
-    requestedPreset,
-    settings,
-    loading,
-    err,
-    setErr,
-  } = form;
-  const { env, authField, apiFormat } = fields;
+  const { id, setId, name, setName, requestedPreset, loading, err, setErr } = form;
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   const submit = async () => {
     setErr("");
     if (!validate({ form, fields }, isEdit, t)) return;
 
-    const isPresetMode = presetId !== CUSTOM_PRESET_ID;
-    const apiKeyValue = env[authField] || "";
-
-    const baseBody = {
-      name,
-      isolationMode,
-      apiFormat,
-      authField,
-    };
-
-    let body: Record<string, unknown>;
-    if (!isEdit && isPresetMode) {
-      // Preset 模式下后端用 preset + apiKey + overrides 重新生成 settings。
-      const overrides: Record<string, string> = {};
-      for (const [k, v] of Object.entries(env)) {
-        if (k === authField || k === "_api_format" || k === "_auth_field") continue;
-        overrides[k] = v;
+    const body = providerPayload({ form, fields });
+    setSaving(true);
+    try {
+      const response = await fetch(isEdit ? `${PROVIDERS_API}/${props.id}` : PROVIDERS_API, {
+        method: isEdit ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          isEdit ? { ...body, revision: form.revision } : { id: id.trim(), ...body },
+        ),
+      });
+      if (isEdit && response.status === 409) {
+        setErr(t("errors.conflict"));
+        return;
       }
-      body = { ...baseBody, preset: presetId, apiKey: apiKeyValue, overrides };
-    } else {
-      // 编辑时提交原始快照，防止后端套用变更后的模板或恢复已删除字段。
-      const cleanEnv = { ...env };
-      delete cleanEnv._api_format;
-      delete cleanEnv._auth_field;
-      body = {
-        ...baseBody,
-        preset: isPresetMode ? presetId : undefined,
-        settings: { ...settings, env: cleanEnv },
-      };
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        setErr(result.error || t("errors.saveFailed", { status: response.status }));
+        return;
+      }
+      props.onSaved();
+    } catch {
+      setErr(t("errors.saveOffline"));
+    } finally {
+      setSaving(false);
     }
-
-    const r = isEdit
-      ? await fetch(`${PROVIDERS_API}/${props.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
-      : await fetch(PROVIDERS_API, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: id.trim(), ...body }),
-        });
-
-    if (!r.ok) {
-      const j = await r.json().catch(() => ({}));
-      setErr(j.error || t("errors.saveFailed", { status: r.status }));
-      return;
-    }
-    props.onSaved();
   };
 
   return (
@@ -149,7 +113,7 @@ export function JsonForm(props: JsonFormProps) {
         <Button
           data-testid="provider-save-button"
           onClick={submit}
-          disabled={loading || !!requestedPreset}
+          disabled={loading || !form.loaded || saving || !!requestedPreset}
         >
           {t("save", { ns: "common" })}
         </Button>
@@ -165,6 +129,43 @@ type SectionProps = {
   form: ReturnType<typeof useProviderDraft>;
   fields: ReturnType<typeof useProviderFields>;
 };
+
+function providerPayload({ form, fields }: SectionProps) {
+  const { name, isolationMode, presetId, settings, isEdit } = form;
+  const { env, authField, apiFormat } = fields;
+  const isPresetMode = presetId !== CUSTOM_PRESET_ID;
+  const apiKeyValue = env[authField] || "";
+
+  const baseBody = {
+    name,
+    isolationMode,
+    apiFormat,
+    authField,
+  };
+
+  let body: Record<string, unknown>;
+  if (!isEdit && isPresetMode) {
+    // Preset 模式下后端用 preset + apiKey + overrides 重新生成 settings。
+    const overrides: Record<string, string> = {};
+    for (const [k, v] of Object.entries(env)) {
+      if (k === authField || k === "_api_format" || k === "_auth_field") continue;
+      overrides[k] = v;
+    }
+    body = { ...baseBody, preset: presetId, apiKey: apiKeyValue, overrides };
+  } else {
+    // 编辑时提交原始快照，防止后端套用变更后的模板或恢复已删除字段。
+    const cleanEnv = { ...env };
+    delete cleanEnv._api_format;
+    delete cleanEnv._auth_field;
+    body = {
+      ...baseBody,
+      preset: isPresetMode ? presetId : undefined,
+      settings: { ...settings, env: cleanEnv },
+    };
+  }
+
+  return body;
+}
 
 function validate(
   { form, fields }: SectionProps,

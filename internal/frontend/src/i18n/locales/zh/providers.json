@@ -65,6 +65,8 @@
   },
   "errors": {
     "emptyVariable": "环境变量名不能为空",
+    "conflict": "配置已在其他窗口更改。请先复制草稿，重新打开后再应用更改。",
+    "saveOffline": "保存失败，请检查连接并重试。",
     "missingId": "缺少 id（短标识，如 glm）",
     "jsonParse": "JSON 解析失败：{{message}}",
     "jsonObject": "settings 必须是 JSON 对象",

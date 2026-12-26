@@ -47,6 +47,8 @@ export function useProviderDraft(props: JsonFormProps) {
   const [presetDetail, setPresetDetail] = useState<PresetDetail | null>(null);
 
   const [settings, setSettings] = useState<Record<string, unknown>>(emptySettings);
+  const [revision, setRevision] = useState<string>();
+  const [loaded, setLoaded] = useState(!isEdit);
   const [loading, setLoading] = useState(isEdit);
   const [err, setErr] = useState("");
   // Load presets and provider detail on mount.
@@ -63,6 +65,8 @@ export function useProviderDraft(props: JsonFormProps) {
           const detail = await fetchProvider(props.id);
           if (cancelled) return;
 
+          setRevision(detail.revision);
+          setLoaded(true);
           setName(detail.name || detail.id);
           setIsolationMode((detail.isolationMode as IsolationMode) || "");
           setSettings(settingsForEdit(detail));
@@ -122,6 +126,8 @@ export function useProviderDraft(props: JsonFormProps) {
   }, [requestedPreset]);
 
   return {
+    revision,
+    loaded,
     isEdit,
     id,
     setId,

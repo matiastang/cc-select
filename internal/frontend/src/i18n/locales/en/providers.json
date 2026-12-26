@@ -65,6 +65,8 @@
   },
   "errors": {
     "emptyVariable": "Environment variable name cannot be empty",
+    "conflict": "This provider changed elsewhere. Copy your draft and reopen the editor before applying changes.",
+    "saveOffline": "Save failed. Check the connection and try again.",
     "missingId": "Missing id (short identifier, e.g. glm)",
     "jsonParse": "JSON parse failed: {{message}}",
     "jsonObject": "settings must be a JSON object",

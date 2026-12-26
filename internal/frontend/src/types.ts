@@ -11,6 +11,7 @@ export type Provider = {
 
 // ProviderDetail corresponds to backend GET /providers/{id}: includes raw settings.json from disk.
 export type ProviderDetail = {
+  revision?: string;
   id: string;
   name: string;
   settings: unknown;
