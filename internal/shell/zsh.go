@@ -2,7 +2,6 @@ package shell
 
 import (
 	_ "embed"
-	"fmt"
 	"strings"
 	"text/template"
 )
@@ -27,20 +26,13 @@ type ZshEmitter struct{}
 // 值用单引号包裹，内部单引号转义为 '\”'——这是 shell 单引号串的标准安全转义，
 // 防止 key/URL 中的特殊字符（$、空格、引号、反引号等）被解释。
 func (ZshEmitter) Emit(changes []Change) string {
-	var b strings.Builder
-	for _, c := range changes {
-		switch c.Op {
-		case OpSet:
-			fmt.Fprintf(&b, "export %s=%s\n", c.Name, singleQuote(c.Value))
-		case OpSetIfUnset:
-			fmt.Fprintf(&b, "if [ -z \"${%s:-}\" ]; then\n  export %s=%s\nfi\n", c.Name, c.Name, singleQuote(c.Value))
-		case OpSetRef:
-			fmt.Fprintf(&b, "export %s=\"$%s\"\n", c.Name, c.Value)
-		case OpUnset:
-			fmt.Fprintf(&b, "unset %s\n", c.Name)
-		}
-	}
-	return b.String()
+	return syntax{
+		set:        "export %s=%s\n",
+		setIfUnset: "if [ -z \"${%s:-}\" ]; then\n  export %s=%s\nfi\n",
+		setRef:     "export %s=\"$%s\"\n",
+		unset:      "unset %s\n",
+		quote:      singleQuote,
+	}.emit(changes)
 }
 
 // zshInitComment 刻意保持 ASCII-only（英文）。cc-select init 的输出会被 shell 重定向
@@ -51,16 +43,7 @@ const zshInitComment = "# ccs is the short alias for cc-select: use is injected 
 
 // InitSnippet 渲染 ccs() 函数。
 func (ZshEmitter) InitSnippet(binaryPath string) string {
-	var b strings.Builder
-	data := map[string]string{
-		"BinaryPath": binaryPath,
-		"Comment":    zshInitComment,
-	}
-	if err := zshTmpl.Execute(&b, data); err != nil {
-		// 模板是静态的，Execute 只在模板语法错时失败，此处不可能。
-		return ""
-	}
-	return b.String()
+	return renderInit(zshTmpl, binaryPath, zshInitComment)
 }
 
 // singleQuote 把任意字符串转成单引号包裹的安全 shell 字面量。
