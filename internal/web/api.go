@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"github.com/cc-select/cc-select/internal/presets"
+	"io"
 	"net/http"
 )
 
@@ -39,8 +40,13 @@ func (h *apiHandler) routes() *http.ServeMux {
 }
 
 func decodeRequest(w http.ResponseWriter, r *http.Request, dest any) bool {
-	if err := json.NewDecoder(r.Body).Decode(dest); err != nil {
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(dest); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return false
+	}
+	if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid JSON: expected one value")
 		return false
 	}
 	return true

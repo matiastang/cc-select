@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"errors"
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -19,18 +18,20 @@ var providerStore = secrets.New
 func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+		pr := loadPreferences(w)
+		if pr == nil {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": pr.KeychainEnabled})
 	case http.MethodPut:
 		var in struct {
-			Enabled bool `json:"enabled"`
+			Enabled *bool `json:"enabled"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		if !decodeRequest(w, r, &in) {
+			return
+		}
+		if in.Enabled == nil {
+			writeError(w, http.StatusBadRequest, "enabled must be a boolean")
 			return
 		}
 		release, err := config.Lock()
@@ -44,13 +45,13 @@ func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		pr.KeychainEnabled = in.Enabled
+		pr.KeychainEnabled = *in.Enabled
 		n, err := saveKeychainPreference(pr)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": in.Enabled, "migrated": n, "failed": []string{}})
+		writeJSON(w, http.StatusOK, map[string]any{"enabled": *in.Enabled, "migrated": n, "failed": []string{}})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

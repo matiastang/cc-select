@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -12,9 +11,8 @@ import (
 func (h *apiHandler) handleMode(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+		pr := loadPreferences(w)
+		if pr == nil {
 			return
 		}
 		mode := pr.IsolationMode
@@ -26,8 +24,7 @@ func (h *apiHandler) handleMode(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			IsolationMode prefs.Mode `json:"isolationMode"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		if !decodeRequest(w, r, &in) {
 			return
 		}
 		if !in.IsolationMode.Valid() || in.IsolationMode == "" {
@@ -52,9 +49,8 @@ func (h *apiHandler) handleMode(w http.ResponseWriter, r *http.Request) {
 func (h *apiHandler) handleLanguage(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		pr, err := prefs.Load()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+		pr := loadPreferences(w)
+		if pr == nil {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"language": pr.NormalizeLanguage()})
@@ -62,8 +58,7 @@ func (h *apiHandler) handleLanguage(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Language string `json:"language"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		if !decodeRequest(w, r, &in) {
 			return
 		}
 		l := i18n.NormalizeLocale(in.Language)
@@ -80,4 +75,13 @@ func (h *apiHandler) handleLanguage(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
+}
+
+func loadPreferences(w http.ResponseWriter) *prefs.Prefs {
+	pr, err := prefs.Load()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return nil
+	}
+	return pr
 }
