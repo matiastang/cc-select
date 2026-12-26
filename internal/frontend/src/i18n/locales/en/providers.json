@@ -64,6 +64,7 @@
     "custom": "Custom"
   },
   "errors": {
+    "emptyVariable": "Environment variable name cannot be empty",
     "missingId": "Missing id (short identifier, e.g. glm)",
     "jsonParse": "JSON parse failed: {{message}}",
     "jsonObject": "settings must be a JSON object",

@@ -64,6 +64,7 @@
     "custom": "自定义"
   },
   "errors": {
+    "emptyVariable": "环境变量名不能为空",
     "missingId": "缺少 id（短标识，如 glm）",
     "jsonParse": "JSON 解析失败：{{message}}",
     "jsonObject": "settings 必须是 JSON 对象",

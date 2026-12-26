@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { IsolationMode } from "../../types";
 import { API_BASE } from "../../constants";
@@ -33,41 +34,16 @@ export function JsonForm(props: JsonFormProps) {
     isolationMode,
     presetId,
     requestedPreset,
-    presetDetail,
     settings,
     loading,
     err,
     setErr,
   } = form;
-  const { env, authField, apiFormat, jsonError, requiredEnvKeys } = fields;
+  const { env, authField, apiFormat } = fields;
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const validate = (): boolean => {
-    if (!isEdit && !id.trim()) {
-      setErr(t("errors.missingId"));
-      return false;
-    }
-
-    // 合并 preset 模板（如果有）与当前 env 得到待校验的最终 env。
-    const mergedEnv = !isEdit && presetDetail ? applyPresetTemplate(presetDetail, env) : { ...env };
-    const missing = Array.from(requiredEnvKeys).filter((key) => {
-      const val = mergedEnv[key] || "";
-      return val === "" || placeholdersIn(val).length > 0;
-    });
-    if (missing.length > 0) {
-      setErr(t("errors.missingRequired", { vars: missing.join(", ") }));
-      return false;
-    }
-
-    if (jsonError) {
-      setErr(jsonError);
-      return false;
-    }
-    return true;
-  };
-
   const submit = async () => {
     setErr("");
-    if (!validate()) return;
+    if (!validate({ form, fields }, isEdit, t)) return;
 
     const isPresetMode = presetId !== CUSTOM_PRESET_ID;
     const apiKeyValue = env[authField] || "";
@@ -189,6 +165,41 @@ type SectionProps = {
   form: ReturnType<typeof useProviderDraft>;
   fields: ReturnType<typeof useProviderFields>;
 };
+
+function validate(
+  { form, fields }: SectionProps,
+  isEdit: boolean,
+  t: TFunction<"providers">,
+): boolean {
+  const { id, presetDetail, setErr } = form;
+  const { env, requiredEnvKeys, jsonError } = fields;
+  if (!isEdit && !id.trim()) {
+    setErr(t("errors.missingId"));
+    return false;
+  }
+
+  if (Object.keys(env).some((key) => !key.trim())) {
+    setErr(t("errors.emptyVariable"));
+    return false;
+  }
+
+  // 合并 preset 模板（如果有）与当前 env 得到待校验的最终 env。
+  const mergedEnv = !isEdit && presetDetail ? applyPresetTemplate(presetDetail, env) : { ...env };
+  const missing = Array.from(requiredEnvKeys).filter((key) => {
+    const val = mergedEnv[key] || "";
+    return val === "" || placeholdersIn(val).length > 0;
+  });
+  if (missing.length > 0) {
+    setErr(t("errors.missingRequired", { vars: missing.join(", ") }));
+    return false;
+  }
+
+  if (jsonError) {
+    setErr(jsonError);
+    return false;
+  }
+  return true;
+}
 
 function Credentials({ form, fields, providerId }: SectionProps & { providerId?: string }) {
   const { t } = useTranslation("providers");

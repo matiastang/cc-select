@@ -225,7 +225,8 @@ export function useProviderFields({
     updateEnv({ [authField]: value });
   };
 
-  const handleAuthFieldChange = (newAuthField: string) => {
+  const handleAuthFieldChange = (selection: string) => {
+    const newAuthField = selection || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
     setSettings((prev) => {
       const prevEnv = { ...(prev.env as EnvFieldValues) };
       const oldKey = authField;
