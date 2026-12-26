@@ -153,6 +153,33 @@ test("full 模式下非 env 字段随 JSON 一起落盘", async ({ page, server 
   expect(body.settings.env.ANTHROPIC_AUTH_TOKEN).toBe("sk-full");
 });
 
+test("DeepSeek Full 新建后重读保留权限和显式删除的模板字段", async ({ page, server }) => {
+  const id = "e2e-deepseek-full";
+  await page.goto(server.baseURL);
+  await openWizard(page, "deepseek");
+  await page.getByTestId("provider-id-input").fill(id);
+  await page.getByTestId("provider-api-key-input").fill("fake-deepseek");
+  await expandAdvanced(page);
+  await page.getByTestId("provider-mode-select").selectOption("full");
+
+  const editor = page.getByTestId("provider-json-textarea");
+  const draft = JSON.parse(await editor.inputValue());
+  expect(draft.env.ANTHROPIC_MODEL).toBeTruthy();
+  delete draft.env.ANTHROPIC_MODEL;
+  const permissions = { deny: ["Read(./.env)"] };
+  await editor.fill(JSON.stringify({ ...draft, permissions }, null, 2));
+  await page.getByTestId("provider-save-button").click();
+  await expect(page.getByTestId(`provider-card-${id}`)).toBeVisible();
+
+  const response = await page.request.get(`${server.baseURL}/api/v1/providers/${id}`);
+  expect(response.ok()).toBe(true);
+  const detail = await response.json();
+  expect(detail).toMatchObject({ preset: "deepseek", isolationMode: "full" });
+  expect.soft(detail.settings.permissions).toEqual(permissions);
+  expect.soft(detail.settings.env).not.toHaveProperty("ANTHROPIC_MODEL");
+  expect(detail.settings.env).toEqual(draft.env);
+});
+
 test("官方 provider：不渲染编辑/删除按钮，显示专属文案", async ({ page, server }) => {
   await page.goto(server.baseURL);
   const card = page.getByTestId("provider-card-claude-official");
