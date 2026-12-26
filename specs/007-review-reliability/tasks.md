@@ -31,7 +31,7 @@
 - [x] T018 [US3] Linux AppImage 路径隔离 desktop/build/linux/Taskfile.yml、desktop/cliinstall.go
 - [x] T019 [US3] 自动检查偏好与手动查询 desktop/main.go、internal/frontend/src/App.tsx
 - [x] T020 [US3] 防止降级和覆盖托管 CLI desktop/cliinstall.go
-- [ ] T021 [US3] 自启同步失败恢复 desktop/settings.go
+- [x] T021 [US3] 自启同步失败恢复 desktop/settings.go
 
 ## 三、质量与回归
 
@@ -39,10 +39,10 @@
 - [x] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/api.go
 - [x] T024 [US4] 拆分处理器移除文件长度豁免 internal/web/api.go、quality-baseline.json
 - [x] T025 [P] [US4] 前端入口、模式模块和异常分支测试 internal/frontend/src/App.tsx
-- [ ] T026 [P] [US4] 桌面生命周期和资产测试 desktop/main.go
+- [x] T026 [P] [US4] 桌面生命周期和资产测试 desktop/main.go
 - [x] T027 [P] [US4] CLI、偏好、锁跨平台回归 internal/cli、internal/filelock、internal/prefs
 - [x] T028 [US4] 工具质量门禁异常路径 tools/qualitygate
-- [ ] T029 [US4] 处理重复、未用导出和存量豁免 quality-baseline.json
+- [x] T029 [US4] 处理重复、未用导出和存量豁免 quality-baseline.json
 - [ ] T030 [US4] 多语言文档、静态资源与基线回流 README.md、docs/language、internal/web/assets
 - [ ] T031 [US4] 全量回归、复审和验收证据 docs/acceptance-tests.md
 

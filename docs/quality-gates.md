@@ -1,4 +1,4 @@
-# 代码质量门禁维护手册（v0.1.3 / R12）
+# 代码质量门禁维护手册（R12、R14）
 
 > 需求见 [requirements.md v0.1.3](./requirements.md#v013)；spec 与阈值依据见 [specs/005-quality-gates](../specs/005-quality-gates/)。
 > 本手册是门禁的**运维真值**：每类检查查什么、阈值多少、怎么本地跑、怎么豁免单点、怎么修基线。
@@ -27,6 +27,20 @@ make check              # 既有检查 + 全部新门禁
 ```
 
 本地 pre-commit（lefthook）自动跑增量版：`make quality-go-new` / `make quality-frontend-staged`——只拦**本次变更**引入的违规，存量经基线豁免。
+
+### 007 覆盖率与静态检查
+
+Go 核心包语句下限为 80%，桌面和工具各为 70%。前端语句、分支、函数、行下限依次为 85%、83%、82%、85%。三份 Go 报告独立计算，按覆盖文件中命中的语句数除以总语句数。Playwright 结果单列。运行 `make quality-coverage` 检查核心包和前端，在支持 Wails 的 macOS 开发环境中另执行以下命令。
+
+```sh
+mkdir -p bin
+go test -race -count=1 -coverprofile=bin/desktop.out ./desktop
+go run ./tools/qualitygate coverage --metric desktop-statements-min --input bin/desktop.out
+go test -race -count=1 -coverprofile=bin/tools.out ./tools/qualitygate
+go run ./tools/qualitygate coverage --metric tools-statements-min --input bin/tools.out
+```
+
+007 已移除旧的文件行数、Go 静态检查和 ESLint 豁免。两个 jscpd 计数及 knip 未用项上限均为 0。缺失必要字段、无效覆盖模式以及不能解析的检查器错误均应阻断门禁。
 
 ## 2. 阈值语义（Go 侧）
 
