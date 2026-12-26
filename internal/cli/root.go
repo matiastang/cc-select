@@ -22,8 +22,11 @@ var rootCmd = &cobra.Command{
 // initLanguage loads the user's language preference and sets the active locale.
 // It is safe to call multiple times.
 func initLanguage() {
-	pr, _ := prefs.Load()
-	i18n.SetLocale(i18n.ResolveLocale(pr.Language))
+	var language string
+	if pr, err := prefs.Load(); err == nil {
+		language = pr.Language
+	}
+	i18n.SetLocale(i18n.ResolveLocale(language))
 	retranslateCommands(rootCmd)
 }
 
