@@ -17,9 +17,11 @@ func TestKeychainFailureDoesNotActivateOrPersist(t *testing.T) {
 	d := t.TempDir()
 	t.Setenv("CC_SELECT_CONFIG", d+"/providers.json")
 	t.Setenv("CC_SELECT_CLAUDE_HOME", d+"/claude")
-	original := migrateSecretsFn
-	defer func() { migrateSecretsFn = original }()
-	migrateSecretsFn = func(cfg *config.Config) (int, []string) { return 1, []string{"failed entry"} }
+	cfg := config.Default()
+	cfg.Providers["old"] = config.Provider{ID: "old", Env: map[string]string{config.AuthTokenVar: "test"}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
 	useProviderStore(t, deniedStore{secrets.NewFake()})
 	rec := httptest.NewRecorder()
 	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/keychain", strings.NewReader(`{"enabled":true}`)))

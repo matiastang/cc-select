@@ -1166,12 +1166,7 @@ func TestKeychain_DefaultOffAndExplicitEnable(t *testing.T) {
 
 	// 存量明文。
 	os.WriteFile(cfgPath, []byte(`{"providers":{"glm":{"id":"glm","env":{"ANTHROPIC_AUTH_TOKEN":"sk-plain"}}}}`), 0o600)
-	orig := migrateSecretsFn
-	migrateSecretsFn = func(cfg *config.Config) (int, []string) {
-		return secrets.MigrateAll(secrets.NewFake(), cfg)
-	}
-	defer func() { migrateSecretsFn = orig }()
-
+	useProviderStore(t, secrets.NewFake())
 	// 显式开启 → 存量迁移。
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/keychain", strings.NewReader(`{"enabled":true}`))
 	req.Header.Set("Content-Type", "application/json")

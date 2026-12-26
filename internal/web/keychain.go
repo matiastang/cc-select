@@ -2,18 +2,13 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/secrets"
+	"maps"
 	"net/http"
-	"strings"
 )
-
-// migrateSecretsFn 是存量批量迁移的注入点：生产用系统 keychain，测试换 FakeStore。
-var migrateSecretsFn = func(cfg *config.Config) (int, []string) {
-	return secrets.MigrateAll(secrets.New(), cfg)
-}
 
 var providerStore = secrets.New
 
@@ -49,16 +44,9 @@ func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		n := 0
-		if in.Enabled {
-			n, err = migrateKeychainConfig()
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
 		pr.KeychainEnabled = in.Enabled
-		if err := prefs.Save(pr); err != nil {
+		n, err := saveKeychainPreference(pr)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -68,14 +56,36 @@ func (h *apiHandler) handleKeychain(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func migrateKeychainConfig() (int, error) {
-	cfg, err := config.Load()
+// Caller holds config.Lock. Do not remove a new reference while a published
+// declaration might still use it, even if the second filesystem write fails.
+func saveKeychainPreference(pr *prefs.Prefs) (int, error) {
+	if !pr.KeychainEnabled {
+		return 0, prefs.Save(pr)
+	}
+	old, err := config.Load()
 	if err != nil {
 		return 0, err
 	}
-	n, failed := migrateSecretsFn(cfg)
-	if len(failed) > 0 {
-		return 0, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
+	next := config.Config{Providers: maps.Clone(old.Providers)}
+	pending := secrets.Pending{Store: providerStore()}
+	for id, p := range next.Providers {
+		p.Env, err = pending.Protect(id, p.Env)
+		if err != nil {
+			return 0, pending.Abort(err)
+		}
+		next.Providers[id] = p
 	}
-	return n, config.Save(cfg)
+	if pending.Count() == 0 {
+		return 0, prefs.Save(pr)
+	}
+	if err = config.Save(&next); err != nil {
+		return 0, pending.Abort(err)
+	}
+	if err = prefs.Save(pr); err != nil {
+		if rollback := config.Save(old); rollback != nil {
+			return 0, errors.Join(err, rollback)
+		}
+		return 0, pending.Abort(err)
+	}
+	return pending.Count(), nil
 }

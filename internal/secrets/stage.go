@@ -73,3 +73,5 @@ func Retire(store SecretStore, id string, old, next map[string]string) {
 		}
 	}
 }
+
+func (p *Pending) Count() int { return len(p.created) }
