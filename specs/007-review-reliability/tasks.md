@@ -12,7 +12,7 @@
 - [x] T002 [US1] 暂存轮换凭据与失败恢复 internal/secrets/migrate.go、internal/app/providers.go
 - [x] T003 [US1] 旧 profile 上抬遵守偏好 internal/profile/build.go
 - [x] T004 [P] [US2] 默认认证切换和空键校验 internal/frontend/src/features/providers/useProviderForm.ts、internal/web/api.go
-- [ ] T005 [US2] 更换目标时凭据失效，保存与探测一致 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
+- [x] T005 [US2] 更换目标时凭据失效，保存与探测一致 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
 - [ ] T006 [US1] 同 ID 过期编辑冲突 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
 
 ## 二、命令、表单与桌面

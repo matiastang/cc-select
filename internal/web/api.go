@@ -41,7 +41,7 @@ type providerDTO struct {
 
 // providerDetailDTO 是单个 provider 的完整表示（GET /providers/{id}）。
 // Settings 是 profile settings.json 的磁盘原文——即便用户手改了文件也如实反映。
-// 故意返回明文：编辑页需要展示真实配置（含 token），见用户确认的"明文显示"决策。
+// 使用钥匙串的字段只返回已绑定引用，不将运行时明文回填到编辑器。
 type providerDetailDTO struct {
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
@@ -891,7 +891,7 @@ func toDTO(p config.Provider) providerDTO {
 	return dto
 }
 
-// toDetailDTO 返回 provider 的完整明文 settings（编辑回填用）。
+// toDetailDTO 返回 provider 的可编辑 settings（编辑回填用）。
 // 从磁盘现读 settings.json，保证反映真实内容（即便用户手改过文件）。
 // 官方 provider 或文件缺失时 Settings 退化为空对象 {}。
 func toDetailDTO(p config.Provider, id string) providerDetailDTO {
@@ -902,7 +902,7 @@ func toDetailDTO(p config.Provider, id string) providerDetailDTO {
 	// Mode P 派生产物保护（specs/001 实测发现）：use(proxy) 会把 profile env 覆写为
 	// 仅含代理 BASE_URL，真值在 providers.json（上抬后）。编辑页若以派生产物回填，
 	// 用户一次保存就会把真值覆盖丢失——此处把 env 部分替换回真值（非 env 字段保留）。
-	if len(p.Env) > 0 && isProxyArtifactEnv(profileEnvOnlyBaseURL(p)) {
+	if len(p.Env) > 0 {
 		raw = restoreEnvFromTruth(raw, p.Env)
 	}
 	return providerDetailDTO{
@@ -1023,12 +1023,6 @@ func displayedEnv(p config.Provider) map[string]string {
 	return env
 }
 
-// profileEnvOnlyBaseURL 读取 profile env（isProxyArtifactEnv 判定用）。
-func profileEnvOnlyBaseURL(p config.Provider) map[string]string {
-	env, _ := profile.ReadEnv(p.ID)
-	return env
-}
-
 // isProxyArtifactEnv 判定 env 是否为 use(proxy) 的派生产物形态：
 // 仅含一个 ANTHROPIC_BASE_URL 且其值恰为当前 daemon 地址。
 func isProxyArtifactEnv(env map[string]string) bool {
@@ -1048,18 +1042,24 @@ func restoreEnvFromTruth(raw []byte, truth map[string]string) []byte {
 		return raw
 	}
 	envAny, ok := m["env"].(map[string]any)
-	if !ok || len(envAny) != 1 {
+	if !ok {
 		return raw
 	}
-	v, isStr := envAny["ANTHROPIC_BASE_URL"].(string)
-	if !isStr || !isProxyArtifactEnv(map[string]string{"ANTHROPIC_BASE_URL": v}) {
-		return raw
+	v, _ := envAny["ANTHROPIC_BASE_URL"].(string)
+	if len(envAny) == 1 && isProxyArtifactEnv(map[string]string{"ANTHROPIC_BASE_URL": v}) {
+		m["env"] = truth
+	} else {
+		changed := false
+		for k, value := range truth {
+			if _, exists := envAny[k]; exists && config.IsKeychainPlaceholder(value) {
+				envAny[k] = value
+				changed = true
+			}
+		}
+		if !changed {
+			return raw
+		}
 	}
-	envOut := make(map[string]any, len(truth))
-	for k, v := range truth {
-		envOut[k] = v
-	}
-	m["env"] = envOut
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return raw
