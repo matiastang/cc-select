@@ -60,3 +60,37 @@ it("keeps the existing card and reports disconnected deletion", async () => {
   await waitFor(() => expect(screen.getByText("Delete failed")).toBeVisible());
   expect(screen.getByTestId("provider-card-demo")).toBeVisible();
 });
+
+it("presents a failed deletion without discarding data, then refreshes after retry", async () => {
+  vi.stubGlobal("confirm", () => true);
+  api
+    .mockResolvedValueOnce(populated())
+    .mockResolvedValueOnce(Response.json({ error: "still linked" }, { status: 400 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({ providers: {} }));
+  show();
+  fireEvent.click(await screen.findByTestId("delete-provider-demo"));
+  expect(await screen.findByText("still linked")).toBeVisible();
+  fireEvent.click(screen.getByTestId("delete-provider-demo"));
+  expect(await screen.findByTestId("providers-empty-state")).toBeVisible();
+});
+it("replaces the editor with the refreshed list after a successful save", async () => {
+  const settings = {
+    env: { ANTHROPIC_BASE_URL: "https://example.test", ANTHROPIC_AUTH_TOKEN: "fake" },
+  };
+  api
+    .mockResolvedValueOnce(populated())
+    .mockResolvedValueOnce(Response.json({ presets: [], categories: [] }))
+    .mockResolvedValueOnce(Response.json({ id: "demo", settings, revision: "r1" }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(
+      Response.json({ providers: { demo: { ...provider, name: "Renamed" } } }),
+    );
+  show();
+  fireEvent.click(await screen.findByTestId("edit-provider-demo"));
+  await screen.findByTestId("provider-api-key-input");
+  fireEvent.change(screen.getByTestId("provider-name-input"), { target: { value: "Renamed" } });
+  fireEvent.click(screen.getByTestId("provider-save-button"));
+  expect(await screen.findByText("Renamed")).toBeVisible();
+  expect(screen.queryByTestId("provider-save-button")).toBeNull();
+});
