@@ -11,6 +11,8 @@ import (
 	"github.com/cc-select/cc-select/internal/config"
 )
 
+var sensitiveVars = []string{config.AuthTokenVar, "ANTHROPIC_API_KEY"}
+
 // Pending holds only newly created entries. Readers of the previous snapshot
 // must never resolve a new value against the old provider URL.
 type Pending struct {
@@ -31,7 +33,7 @@ func (p *Pending) Protect(id string, input map[string]string) (map[string]string
 		}
 		service := ServiceFor(id, field) + ":" + hex.EncodeToString(nonce[:])
 		if err := p.Store.Set(service, value); err != nil {
-			return nil, fmt.Errorf("keychain write failed for %s: %w", field, err)
+			return nil, fmt.Errorf("keychain write failed for %s:%s: %w", id, field, err)
 		}
 		p.created = append(p.created, service)
 		env[field] = config.KeychainPlaceholderPrefix + service

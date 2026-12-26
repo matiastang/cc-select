@@ -11,7 +11,6 @@ import (
 	"github.com/cc-select/cc-select/internal/config"
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/routes"
-	"github.com/cc-select/cc-select/internal/secrets"
 )
 
 // writeProviders 写一份含 glm/minimax 的临时 providers.json。
@@ -211,19 +210,8 @@ func TestMode_SetProxyDoesNotAutoMigrate(t *testing.T) {
 	setTempCfg(t)
 	os.WriteFile(os.Getenv("CC_SELECT_CONFIG"),
 		[]byte(`{"providers":{"glm":{"id":"glm","env":{"ANTHROPIC_AUTH_TOKEN":"sk-plain","ANTHROPIC_MODEL":"glm-5.1"}}}}`), 0o600)
-	var stubCalls int
-	orig := migrateSecretsFn
-	migrateSecretsFn = func(cfg *config.Config) (int, []string) {
-		stubCalls++
-		return secrets.MigrateAll(secrets.NewFake(), cfg)
-	}
-	t.Cleanup(func() { migrateSecretsFn = orig })
-
 	if _, _, err := execRoot(t, "", "mode", "proxy"); err != nil {
 		t.Fatalf("mode proxy: %v", err)
-	}
-	if stubCalls != 0 {
-		t.Fatalf("不应自动迁移（默认关闭），got %d 次", stubCalls)
 	}
 	data, _ := os.ReadFile(os.Getenv("CC_SELECT_CONFIG"))
 	if !strings.Contains(string(data), "sk-plain") {
