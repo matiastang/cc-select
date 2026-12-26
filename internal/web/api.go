@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"github.com/cc-select/cc-select/internal/presets"
 	"net/http"
 )
@@ -35,4 +36,12 @@ func (h *apiHandler) routes() *http.ServeMux {
 	mux.HandleFunc("/api/v1/router/ensure", h.handleRouterEnsure)
 	mux.HandleFunc("/api/v1/keychain", h.handleKeychain)
 	return mux
+}
+
+func decodeRequest(w http.ResponseWriter, r *http.Request, dest any) bool {
+	if err := json.NewDecoder(r.Body).Decode(dest); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return false
+	}
+	return true
 }
