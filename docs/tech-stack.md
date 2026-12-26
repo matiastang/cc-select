@@ -10,7 +10,7 @@
 | 项 | 决策 | 状态 | 备选 |
 |---|---|---|---|
 | GUI 形态（[Q2](./requirements.md#待用户确认的开放问题含已定决策)） | **双形态并存：本地 Web 服务 + Wails v3 桌面 App**（2026-10-26 起） | ✅ 已定 | Tauri / Electron |
-| 存储格式（[Q3](./requirements.md#待用户确认的开放问题含已定决策)） | **单个 JSON 文件**（原子写）+ key 走 Keychain | ✅ 已定 | SQLite / 多文件拆分 |
+| 存储格式（[Q3](./requirements.md#待用户确认的开放问题含已定决策)） | JSON 声明和运行文件，系统钥匙串可选 | ✅ 已定 | SQLite / 多文件拆分 |
 | 目标 shell（[Q5](./requirements.md#待用户确认的开放问题含已定决策)） | **zsh / bash / PowerShell**（fish 后续接入） | ✅ 已定 | fish |
 | 目标 OS（[Q6](./requirements.md#待用户确认的开放问题含已定决策)） | **macOS / Linux / Windows** | ✅ 已定 | — |
 | 语言（[Q1](./requirements.md#待用户确认的开放问题含已定决策)） | **Go**（单二进制、跨平台编译省心、启动快） | ✅ 已定 | Node+TS / Rust（纯脚本已排除） |
@@ -94,20 +94,14 @@
 
 ## 4. 存储格式：JSON 两层（元信息 + profile 真值），Q3
 
-**当前实现**：两层 JSON，都原子写、文件 0600：
-- `~/.cc-select/providers.json`：元信息索引（id/name），不含 env/token。
-- `~/.cc-select/profiles/<id>/settings.json`：该 provider 的 env 真值（当前含明文 token），claude 读这个。
+供应商声明和运行设置以 JSON 分开保存。详见 [运行目录和提交顺序](./architecture.md#4-数据模型与保存顺序)。
 
-**keychain 占位机制**（已预留，待完全接入）：`providers.json` 的 `env` 值可写成 `$keychain:cc-select:<id>:<var>` 占位，运行时由 `internal/secrets` 从系统 Keychain 取真值。当前 CLI/Web 写入路径仍把 token 明文落 profile settings.json，未来可平滑迁移到 keychain 占位而不改文件结构。
+| 方式 | 声明文件 | 运行时 |
+|---|---|---|
+| 默认关闭钥匙串 | 新输入的凭据随 env 保存，声明可能含明文 | Full 和 settings-only 直接读取运行文件，代理从声明取值 |
+| 显式开启钥匙串 | 两个标准认证字段使用系统钥匙串引用 | 直连模式将值解析到运行文件，代理模式由路由进程解析 |
 
-| 方案 | 状态 | 优点 | 缺点 |
-|---|---|---|---|
-| **JSON 两层（元信息 + profile）** | ✅ 已定 | 多进程并发读无锁、原子写安全、claude 直接读 profile | 当前 token 明文（0600 兜底） |
-| JSON + keychain 占位 | 🟡 目标 | token 不落明文 JSON | 需每次切换时从 keychain 取值，交互/失败处理更复杂 |
-| SQLite | 🔁 备选 | 结构化、多表 | 多进程锁竞争，过度设计 |
-| 多文件拆分 | 🔁 备选 | 可单独分享某 provider | 全局视图需聚合 |
-
-> 切换机制改用 `CLAUDE_CONFIG_DIR`（见 [architecture §3.0](./architecture.md#30-切换机制claude_config_dir关键)、[engineering §6](./engineering-decisions.md#6-为何改用-claude_config_dir)）。profile settings.json 的 env 字段是 claude 实际读取的配置来源，因此无论 token 是明文还是 keychain 占位，最终写入 profile 时都必须能被 claude 解析为真值。
+新引用形如 `$keychain:cc-select:<id>:<var>:<version>`。版本后缀为随机生成的 32 个十六进制字符。原有无版本格式仍可读取。轮换时先创建新条目，避免旧声明在发布前读到新值。关闭钥匙串保留已有引用。
 
 ---
 
@@ -124,7 +118,7 @@
 
 - [x] 语言：**Go**
 - [x] GUI：本地 Web 服务
-- [x] 存储：JSON 两层（profile 目录），keychain 占位机制已预留
+- [x] 存储：JSON 两层（profile 目录），可选系统钥匙串已接入
 - [x] shell：zsh/bash/PowerShell（fish 后续）
 - [x] OS：macOS / Linux / Windows
 - [x] i18n：en / zh（CLI + Web 共享 `prefs.json` 语言偏好）

@@ -121,13 +121,14 @@
 
 ## AC8. key 安全（R7）
 
-> 当前阶段：API key **以明文**落入 `~/.cc-select/profiles/<id>/settings.json`（文件权限 `0600`、目录 `0700`），风险等级同 `~/.claude/settings.json`。`internal/secrets` 与 keychain 占位机制已预留，尚未完全接入 CLI/Web 写入路径。
+仅使用临时目录和假密钥，分别检查声明与运行设置。
 
 | 步骤 | 预期 |
 |---|---|
-| 1. 查看配置存储文件 | API key 以明文存储；文件权限 `0600`、目录 `0700` |
-| 2. `ccs use <provider>` 仍能正确注入 key | key 从 profile settings.json 读取后通过 `CLAUDE_CONFIG_DIR` 生效 |
-| 3. keychain 升级后 | API key **不以明文**落盘（走 Keychain/加密）；`ccs use` 仍正确 export |
+| 1. 默认关闭钥匙串，保存直连供应商 | 声明和运行文件可含明文，Unix 设置文件权限为 `0600`、目录为 `0700` |
+| 2. 显式开启钥匙串并切换直连模式 | 两个标准认证字段在声明里保存为引用，运行文件提供解析后的值 |
+| 3. 切换为 proxy | 代理设置的 env 仅有本地地址。已开启钥匙串的旧配置首次迁移时不在声明中新增明文 |
+| 4. 关闭钥匙串 | 既有引用保留，切换仍可解析。轮换失败和冲突另见 AC22 |
 
 ---
 

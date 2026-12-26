@@ -44,9 +44,9 @@
 
 ## 5. API key 安全（满足 R7）
 
-当前实现把 token 明文写入 `~/.cc-select/profiles/<id>/settings.json`（文件 0600、目录 0700），风险等级同 `~/.claude/settings.json`。README 需明确说明此风险。
+钥匙串开关默认关闭。开启后 CLI 与 Web 通过 `internal/secrets` 将两个标准认证字段暂存为独立版本，声明成功后才清理上一版本。变更地址或认证字段时需要重新提供凭据。
 
-**已预留的安全升级路径**：代码中已有 `internal/secrets/` 包和 keychain 占位机制（`$keychain:cc-select:<provider>:<var>`），未来可让 `add`/`edit`/Web 写入 keychain 占位而非明文，切换时由 `internal/secrets` 解析为真值后再写入 profile（或供 claude 读取）。
+Full 和 settings-only 模式的运行文件仍会包含解析后的明文，Unix 文件权限为 0600，目录为 0700。代理目录只写入路由地址。存储位置、迁移与回滚见 [数据模型](./architecture.md#4-数据模型与保存顺序)。
 
 跨平台 keychain 方案：
 - macOS：`security` / Keychain Services（通过 `zalando/go-keyring`）
@@ -104,7 +104,7 @@ shell 是对的，是 claude 启动时用 settings.json 盖掉了它。
 
 ### 已知约束
 
-- **token 明文**落 profile settings.json（claude 需读 env 值）。文件 0600、目录 0700。keychain 占位机制已预留（见本文 §5），尚未完全接入 CLI/Web 写入路径。
+- 直连模式需要可解析的明文凭据，系统钥匙串保护声明中的标准认证字段。具体边界见第 5 节。
 - **官方模式受用户 `~/.claude` 影响**：切官方 = 回默认目录，若用户默认 `~/.claude` 被其他工具写过 env，官方模式下仍受其影响——本项目不接管 `~/.claude`，属用户环境。
 - **旧 ANTHROPIC_\* 残留**：新机制不主动清 shell 旧变量，但 profile settings.json 的 env 会覆盖 claude 读取，无害。
 
@@ -160,6 +160,6 @@ R9（会话内热切 provider）面对的两条硬约束与解法：
 2. **路由同步语句**：`use` 发射的第 5 条语句在 eval 上下文里按 shell 的**真实** TID 静默执行 `route switch`——二进制无法得知 shell 既有 TID，守卫只负责首建。这是 use 路径路由写入的唯一真值来源。
 3. **daemon 重启必须沿用状态文件里的 addr**：claude 的 BASE_URL 已固化在该端口上。
 4. **model 改写必须在 daemon 侧**：切换后 claude 仍按启动时认知发送旧 model id。
-5. **密钥真值只在 daemon 内存**：keychain 占位解析 + 缓存，profile/providers.json 均无明文（启用即迁移）。
+5. **代理凭据**由路由进程从声明读取。显式开启钥匙串后按引用解析，单独启用代理不会触发全量迁移。
 
 测试锚点：集成测试（fake upstream）覆盖切换时序/在途完成/零串扰（SC-003 脚本化）；SSE 即时 flush 有时序断言。
