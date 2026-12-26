@@ -148,10 +148,21 @@ func upliftLegacyEnv(id, routerBaseURL string) error {
 	if len(env) == 0 || env["ANTHROPIC_BASE_URL"] == routerBaseURL {
 		return nil
 	}
+	pr, err := prefs.Load()
+	if err != nil {
+		return err
+	}
+	pending := secrets.Pending{Store: secrets.New()}
+	if pr.KeychainEnabled {
+		env, err = pending.Protect(id, env)
+		if err != nil {
+			return pending.Abort(err)
+		}
+	}
 	p.Env = env
 	cfg.Providers[id] = p
 	if err := config.Save(cfg); err != nil {
-		return err
+		return pending.Abort(err)
 	}
 	persisted, err := config.Load()
 	if err != nil {
