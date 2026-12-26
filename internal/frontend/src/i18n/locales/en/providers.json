@@ -71,6 +71,7 @@
     "saveOffline": "Save failed. Check the connection and try again.",
     "missingId": "Missing id (short identifier, e.g. glm)",
     "jsonParse": "JSON parse failed: {{message}}",
+    "invalidEnv": "env must be an object with string values. Please correct the JSON.",
     "jsonObject": "settings must be a JSON object",
     "saveFailed": "Save failed ({{status}})",
     "loadFailed": "Load failed ({{status}})",

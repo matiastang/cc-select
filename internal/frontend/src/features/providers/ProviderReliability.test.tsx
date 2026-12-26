@@ -246,3 +246,32 @@ describe("legacy authentication metadata", () => {
     expect(JSON.parse(calls.mock.lastCall![1].body).settings.env).toEqual(env);
   });
 });
+
+describe("environment data integrity", () => {
+  it.each([null, [], "text", { ...settings.env, EXTRA: 5 }, { ...settings.env, FLAG: false }])(
+    "rejects an invalid env %j and allows a corrected draft",
+    async (env) => {
+      const saved = await edit();
+      const other = { count: 3, enabled: false, permissions: { deny: ["Read(test)"] } };
+      change("provider-json-textarea", JSON.stringify({ ...other, env }));
+      expect(get("probe-test-button")).toBeDisabled();
+      save();
+      expect(get("provider-form-error")).toHaveTextContent(/env.*object.*string/i);
+      expect(calls.mock.calls.some(([, init]) => init?.method)).toBe(false);
+      const fixed = { ...other, env: { ...settings.env, EXTRA: "5" } };
+      change("provider-json-textarea", JSON.stringify(fixed));
+      save();
+      await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+      expect(JSON.parse(calls.mock.lastCall![1].body).settings).toEqual(fixed);
+    },
+  );
+  it("does not silently discard invalid environment data read from disk", async () => {
+    const env = { ...settings.env, EXTRA: 17 };
+    await edit({ settings: { env } });
+    change("provider-name-input", "renamed");
+    save();
+    expect(get("provider-form-error")).toHaveTextContent(/env.*object.*string/i);
+    expect(json().env).toEqual(env);
+    expect(calls.mock.calls.some(([, init]) => init?.method)).toBe(false);
+  });
+});

@@ -15,6 +15,7 @@ import {
   placeholdersIn,
 } from "../../presets/presets";
 import type { EnvFieldValues } from "./EnvFieldEditor";
+const EMPTY_ENV: EnvFieldValues = Object.freeze({});
 const PROVIDERS_API = `${API_BASE}/providers`;
 
 function emptySettings(): Record<string, unknown> {
@@ -156,6 +157,17 @@ function clearInheritedAuth(before: EnvFieldValues, next: EnvFieldValues) {
   }
 }
 
+// Missing env is allowed for OAuth. Never discard individual malformed fields on save.
+function validEnv(value: unknown): value is EnvFieldValues | undefined {
+  return (
+    value === undefined ||
+    (value !== null &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.values(value).every((v) => typeof v === "string"))
+  );
+}
+
 export function useProviderFields({
   isEdit,
   settings,
@@ -168,17 +180,12 @@ export function useProviderFields({
   const [lastSavedJson, setLastSavedJson] = useState("");
   const jsonEditingRef = useRef(false);
 
-  const env = useMemo<EnvFieldValues>(() => {
-    const s = settings.env;
-    if (s && typeof s === "object" && !Array.isArray(s)) {
-      const out: EnvFieldValues = {};
-      for (const [k, v] of Object.entries(s)) {
-        if (typeof v === "string") out[k] = v;
-      }
-      return out;
-    }
-    return {};
-  }, [settings]);
+  const parsedEnv = useMemo(
+    () => (validEnv(settings.env) ? (settings.env ?? {}) : null),
+    [settings.env],
+  );
+  const jsonProblem = jsonError || (parsedEnv === null ? t("errors.invalidEnv") : "");
+  const env = parsedEnv ?? EMPTY_ENV;
 
   const authField = useMemo(() => {
     return (env._auth_field as string) || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
@@ -277,7 +284,11 @@ export function useProviderFields({
         setJsonError(t("errors.jsonObject"));
         return;
       }
-      if (parsed.env && typeof parsed.env === "object") {
+      if (!validEnv(parsed.env)) {
+        setJsonError(t("errors.invalidEnv"));
+        return;
+      }
+      if (parsed.env) {
         const nextField =
           parsed.env._auth_field || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
         if (parsed.env.ANTHROPIC_BASE_URL !== env.ANTHROPIC_BASE_URL || nextField !== authField) {
@@ -311,7 +322,7 @@ export function useProviderFields({
     apiKey,
     requiredEnvKeys,
     jsonText,
-    jsonError,
+    jsonError: jsonProblem,
     bindTarget,
     handleFieldChange,
     handleApiKeyChange,
@@ -323,10 +334,8 @@ export function useProviderFields({
 }
 function settingsForEdit(detail: ProviderDetail) {
   const loadedSettings = (detail.settings || emptySettings()) as Record<string, unknown>;
-  // Ensure env exists.
-  if (!loadedSettings.env || typeof loadedSettings.env !== "object") {
-    loadedSettings.env = {};
-  }
+  if (!validEnv(loadedSettings.env)) return loadedSettings;
+  loadedSettings.env ??= {};
   // Seed form meta fields from persisted provider metadata so edits keep the same auth/api format.
   const loadedEnv = loadedSettings.env as Record<string, string>;
   if (detail.apiFormat && !loadedEnv._api_format) {

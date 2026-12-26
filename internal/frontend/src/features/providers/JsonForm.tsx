@@ -97,7 +97,9 @@ export function JsonForm(props: JsonFormProps) {
         />
       </FormField>
 
-      <Credentials form={form} fields={fields} providerId={props.id} />
+      <fieldset disabled={!!fields.jsonError} className="flex min-w-0 flex-col gap-4">
+        <Credentials form={form} fields={fields} providerId={props.id} />
+      </fieldset>
       <AdvancedFields
         form={form}
         fields={fields}
@@ -295,17 +297,18 @@ function AdvancedFields({
           label={t("form.presetLabel")}
         />
 
-        <EnvFieldEditor
-          preset={presetDetail}
-          values={env}
-          onChange={handleFieldChange}
-          onTargetBlur={fields.bindTarget}
-          apiFormat={apiFormat}
-          onApiFormatChange={handleApiFormatChange}
-          authField={authField}
-          onAuthFieldChange={handleAuthFieldChange}
-        />
-
+        <fieldset disabled={!!jsonError} className="min-w-0">
+          <EnvFieldEditor
+            preset={presetDetail}
+            values={env}
+            onChange={handleFieldChange}
+            onTargetBlur={fields.bindTarget}
+            apiFormat={apiFormat}
+            onApiFormatChange={handleApiFormatChange}
+            authField={authField}
+            onAuthFieldChange={handleAuthFieldChange}
+          />
+        </fieldset>
         <FormField label={t("form.modeLabel")} htmlFor={modeControlId}>
           <Select
             id={modeControlId}

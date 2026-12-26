@@ -71,6 +71,7 @@
     "saveOffline": "保存失败，请检查连接并重试。",
     "missingId": "缺少 id（短标识，如 glm）",
     "jsonParse": "JSON 解析失败：{{message}}",
+    "invalidEnv": "env 必须是 JSON 对象，所有环境变量值都必须是字符串。",
     "jsonObject": "settings 必须是 JSON 对象",
     "saveFailed": "保存失败（{{status}}）",
     "loadFailed": "加载失败（{{status}}）",
