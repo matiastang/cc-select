@@ -176,22 +176,9 @@ func upliftLegacyEnv(id, routerBaseURL string) error {
 
 // syncFull 只替换 env 和工具管理的模型选项，保留用户设置。
 func syncFull(id string, env map[string]string) (string, []string, error) {
-	d, err := Dir(id)
+	data, err := mergeFullSettings(id, nil, env)
 	if err != nil {
 		return "", nil, err
-	}
-	raw, err := readSettings(filepath.Join(d, "settings.json"))
-	if err != nil {
-		return "", nil, err
-	}
-	data, err := mergeSettings(raw, env)
-	if err != nil {
-		return "", nil, fmt.Errorf(i18n.T("profile.serializeEnv"), err)
-	}
-	// Mode A 同样注入选择器（FR-008）；withModel=false（Mode A/B 由 env 保证当前模型）。
-	data, ierr := injectModelPicker(data, config.ModelPlanFromEnv(env), false)
-	if ierr != nil {
-		return "", nil, ierr
 	}
 	dir, err := EnsureRaw(id, data) // 创建目录 + 原子写 settings.json
 	if err != nil {
@@ -286,9 +273,34 @@ func WriteFullSettings(id string, raw []byte, env map[string]string) (string, er
 	if len(warnings) > 0 {
 		return "", errors.New(strings.Join(warnings, ", "))
 	}
-	merged, err := mergeSettings(raw, resolved)
+	merged, err := mergeFullSettings(id, raw, resolved)
 	if err != nil {
 		return "", err
 	}
 	return EnsureRaw(id, merged)
+}
+
+// mergeFullSettings 用磁盘上的旧 env 识别工具生成的选项。编辑器提交的快照可能已删除模型变量。
+func mergeFullSettings(id string, raw []byte, env map[string]string) ([]byte, error) {
+	dir, err := Dir(id)
+	if err != nil {
+		return nil, err
+	}
+	previous, err := readSettings(filepath.Join(dir, "settings.json"))
+	if err != nil {
+		return nil, err
+	}
+	snapshot := raw != nil
+	if !snapshot {
+		raw = previous
+	}
+	merged, err := mergeSettings(raw, env)
+	if err != nil {
+		return nil, fmt.Errorf(i18n.T("profile.serializeEnv"), err)
+	}
+	plan := config.ModelPlanFromEnv(env)
+	if snapshot || len(plan.Entries) == 0 {
+		return updateGeneratedPicker(merged, previous, plan)
+	}
+	return injectModelPicker(merged, plan, false)
 }
