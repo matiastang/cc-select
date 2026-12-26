@@ -11,9 +11,7 @@
       { "file": "desktop/bridge_test.go", "line": 20, "rule": "unused", "message": "field reply is unused" },
       { "file": "internal/usage/usage_test.go", "line": 14, "rule": "unused", "message": "func optsFor is unused" }
     ],
-    "filelines": [
-      { "file": "internal/web/api.go", "line": 0, "rule": "file-lines", "message": "" }
-    ],
+    "filelines": [],
     "eslint": [
       { "file": "src/features/about/CheckUpdateButton.tsx", "line": 28, "rule": "complexity", "message": "Function 'CheckUpdateButton' has a complexity of" },
       { "file": "src/features/desktop/DesktopSettings.tsx", "line": 26, "rule": "max-lines-per-function", "message": "Function 'DesktopSettings' has too many lines" },
