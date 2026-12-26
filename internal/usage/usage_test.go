@@ -7,13 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/cc-select/cc-select/internal/probe"
 )
-
-func optsFor(srvURL string) *probe.Options {
-	return nil // 生产默认；探测目标由 env base URL 指向 httptest
-}
 
 func TestRegistry_MatchesByHost(t *testing.T) {
 	cases := []struct {
