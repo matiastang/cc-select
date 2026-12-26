@@ -125,16 +125,18 @@ jobs:
           case "${{ matrix.platform }}" in
             darwin_arm64)
               cd desktop/build/bin
-              ditto -c -k --keepParent "CC Select.app" "../../../desktop/dist/cc-select-desktop_${VER}_darwin_arm64.zip"
+              ditto -c -k --norsrc --keepParent "CC Select.app" "../../../desktop/dist/cc-select-desktop_${VER}_darwin_arm64.zip"
               cd ../../..
               ;;
             windows_x64)
               # 裸 exe 在 desktop/build/bin；NSIS 安装器落 desktop/bin（wails3 模板 OutFile）。
-              EXE=$(ls desktop/build/bin/*.exe | head -1)
+              EXE="desktop/build/bin/CC Select.exe"
               INSTALLER=$(ls desktop/bin/*-installer.exe 2>/dev/null | head -1 || true)
-              mkdir -p desktop/dist
+              # Wails 只接受一个顶层可执行文件。安装器独立发布，-installer 后缀排除自动更新匹配。
               mkdir -p pkg && cp "$EXE" pkg/
-              [ -n "$INSTALLER" ] && cp "$INSTALLER" pkg/ || echo "NSIS installer missing — portable exe only"
+              if [ -n "$INSTALLER" ]; then
+                cp "$INSTALLER" "desktop/dist/cc-select-desktop_${VER}_windows_x64-installer.exe"
+              fi
               (cd pkg && 7z a "../desktop/dist/cc-select-desktop_${VER}_windows_x64.zip" . || \
                 powershell -Command "Compress-Archive -Path * -DestinationPath ../desktop/dist/cc-select-desktop_${VER}_windows_x64.zip")
               rm -rf pkg
