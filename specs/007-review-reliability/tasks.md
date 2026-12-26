@@ -9,11 +9,11 @@
 ## 一、可靠保存
 
 - [x] T001 [P] [US1] 偏好损坏仍可启动 internal/cli/root.go
-- [x] T002 [US1] 暂存轮换凭据与失败恢复 internal/secrets/migrate.go、internal/app/providers.go
+- [x] T002 [US1] 暂存轮换凭据与失败恢复 internal/secrets/stage.go、internal/app/providers.go
 - [x] T003 [US1] 旧 profile 上抬遵守偏好 internal/profile/build.go
-- [x] T004 [P] [US2] 默认认证切换和空键校验 internal/frontend/src/features/providers/useProviderForm.ts、internal/web/api.go
-- [x] T005 [US2] 更换目标时凭据失效，保存与探测一致 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
-- [x] T006 [US1] 同 ID 过期编辑冲突 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx
+- [x] T004 [P] [US2] 默认认证切换和空键校验 internal/frontend/src/features/providers/useProviderForm.ts、internal/web/providers.go
+- [x] T005 [US2] 更换目标时凭据失效，保存与探测一致 internal/web/provider_views.go、internal/web/probe.go、internal/frontend/src/features/providers/JsonForm.tsx
+- [x] T006 [US1] 同 ID 过期编辑冲突 internal/web/providers.go、internal/web/provider_views.go、internal/frontend/src/features/providers/JsonForm.tsx
 
 ## 二、命令、表单与桌面
 
@@ -22,7 +22,7 @@
 - [x] T009 [US2] 编辑删除不恢复模板 internal/cli/edit.go
 - [x] T010 [US2] 清理生成的旧模型选项 internal/profile/modelpicker.go
 - [x] T011 [P] [US2] OAuth 必填项 internal/frontend/src/features/providers/useProviderForm.ts
-- [x] T012 [US2] 预设创建保留完整设置 internal/frontend/src/features/providers/JsonForm.tsx、internal/web/api.go
+- [x] T012 [US2] 预设创建保留完整设置 internal/frontend/src/features/providers/JsonForm.tsx、internal/web/providers.go
 - [x] T013 [US2] 代理标签和下拉 internal/frontend/src/features/providers/ProviderCard.tsx
 - [x] T014 [US2] 列表错误、重试 internal/frontend/src/features/providers/ProvidersModule.tsx
 - [x] T015 [US2] 精确验证非法 JSON internal/frontend/e2e/providers.spec.ts
@@ -36,14 +36,14 @@
 ## 三、质量与回归
 
 - [x] T022 [US4] CI 执行前端覆盖率、工具测试和桌面覆盖率 .github/workflows/ci.yml
-- [x] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/api.go
+- [x] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/provider_views.go
 - [x] T024 [US4] 拆分处理器移除文件长度豁免 internal/web/api.go、quality-baseline.json
 - [x] T025 [P] [US4] 前端入口、模式模块和异常分支测试 internal/frontend/src/App.tsx
 - [x] T026 [P] [US4] 桌面生命周期和资产测试 desktop/main.go
 - [x] T027 [P] [US4] CLI、偏好、锁跨平台回归 internal/cli、internal/filelock、internal/prefs
 - [x] T028 [US4] 工具质量门禁异常路径 tools/qualitygate
 - [x] T029 [US4] 处理重复、未用导出和存量豁免 quality-baseline.json
-- [ ] T030 [US4] 多语言文档、静态资源与基线回流 README.md、docs/language、internal/web/assets
+- [x] T030 [US4] 多语言文档、静态资源与基线回流 README.md、docs/language、internal/web/assets
 - [ ] T031 [US4] 全量回归、复审和验收证据 docs/acceptance-tests.md
 
 ## Dependencies & Execution Order
