@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,7 @@ type providerDTO struct {
 // Settings 是 profile settings.json 的磁盘原文——即便用户手改了文件也如实反映。
 // 使用钥匙串的字段只返回已绑定引用，不将运行时明文回填到编辑器。
 type providerDetailDTO struct {
+	Revision      string          `json:"revision"`
 	ID            string          `json:"id"`
 	Name          string          `json:"name"`
 	Settings      json.RawMessage `json:"settings"`      // settings.json 磁盘原文；官方/缺失为 {}
@@ -678,11 +680,12 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *apiHandler) getProvider(w http.ResponseWriter, _ *http.Request, id string) {
-	a, err := app.New()
+	a, release, err := lockedApp()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	defer release()
 	p, ok := a.Config.Providers[id]
 	if !ok {
 		writeError(w, http.StatusNotFound, "provider not found")
@@ -699,6 +702,7 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	var in struct {
+		Revision      string            `json:"revision"`
 		Name          string            `json:"name"`
 		Preset        string            `json:"preset,omitempty"`
 		APIKey        string            `json:"apiKey,omitempty"`
@@ -739,6 +743,10 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 	defer release()
 	if _, ok := a.Config.Providers[id]; !ok {
 		writeError(w, http.StatusNotFound, "provider not found")
+		return
+	}
+	if in.Revision != "" && in.Revision != toDetailDTO(a.Config.Providers[id], id).Revision {
+		writeError(w, http.StatusConflict, "provider changed since editing began")
 		return
 	}
 	envSaved, aerr := providerEnv(data)
@@ -905,7 +913,13 @@ func toDetailDTO(p config.Provider, id string) providerDetailDTO {
 	if len(p.Env) > 0 {
 		raw = restoreEnvFromTruth(raw, p.Env)
 	}
+	// Include manual profile edits as well as metadata, independently for each provider.
+	declaration, _ := json.Marshal(p)
+	digest := sha256.New()
+	digest.Write(declaration)
+	digest.Write(raw)
 	return providerDetailDTO{
+		Revision:      fmt.Sprintf("%x", digest.Sum(nil)),
 		ID:            id,
 		Name:          p.DisplayName(),
 		Settings:      json.RawMessage(raw),
