@@ -159,6 +159,10 @@ function validate(
     return false;
   }
 
+  if (jsonError) {
+    setErr(jsonError);
+    return false;
+  }
   if (Object.keys(env).some((key) => !key.trim())) {
     setErr(t("errors.emptyVariable"));
     return false;
@@ -173,10 +177,6 @@ function validate(
     return false;
   }
 
-  if (jsonError) {
-    setErr(jsonError);
-    return false;
-  }
   return true;
 }
 

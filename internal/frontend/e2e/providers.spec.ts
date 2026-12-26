@@ -169,15 +169,22 @@ test("添加：非法 JSON 被前端拦截，不会创建 provider", async ({ pa
   await page.getByTestId("provider-id-input").fill("e2e-bad");
   await expandAdvanced(page);
 
-  // 残缺 JSON：前端解析失败并提示。
-  await page.getByTestId("provider-json-textarea").fill("{ not valid json");
-  await page.getByTestId("provider-save-button").click();
-  await expect(page.getByTestId("provider-form-error")).toBeVisible();
-
-  // 合法 JSON 但非对象（数组）：前端拦截并提示。
-  await page.getByTestId("provider-json-textarea").fill("[1, 2, 3]");
-  await page.getByTestId("provider-save-button").click();
-  await expect(page.getByTestId("provider-form-error")).toBeVisible();
+  await page.getByTestId("env-field-ANTHROPIC_BASE_URL").fill("https://example.test");
+  await page.getByTestId("provider-api-key-input").fill("fake");
+  const attempts: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url() === `${server.baseURL}/api/v1/providers`)
+      attempts.push(request.url());
+  });
+  for (const [input, expected] of [
+    ["{ not valid json", "JSON parse failed"],
+    ["[1, 2, 3]", "settings must be a JSON object"],
+  ]) {
+    await page.getByTestId("provider-json-textarea").fill(input);
+    await page.getByTestId("provider-save-button").click();
+    await expect(page.getByTestId("provider-form-error")).toContainText(expected);
+  }
+  expect(attempts).toHaveLength(0);
 
   // 始终没有创建成功。
   const res = await page.request.get(`${server.baseURL}/api/v1/providers/e2e-bad`);

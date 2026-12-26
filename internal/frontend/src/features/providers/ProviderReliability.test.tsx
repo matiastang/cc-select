@@ -200,3 +200,14 @@ it("round trips a per-provider proxy override in the selector", async () => {
   await waitFor(() => expect(saved).toHaveBeenCalled());
   expect(JSON.parse(calls.mock.lastCall![1].body).isolationMode).toBe("proxy");
 });
+
+it.each([
+  ["{bad", "JSON parse failed"],
+  ["[1,2]", "settings must be a JSON object"],
+])("prioritizes the current JSON error (%s) over stale field validation", async (text, message) => {
+  await edit({ settings: { env: {} } });
+  change("provider-json-textarea", text);
+  save();
+  expect(get("provider-form-error")).toHaveTextContent(message);
+  expect(calls.mock.calls.some(([, init]) => init?.method)).toBe(false);
+});
