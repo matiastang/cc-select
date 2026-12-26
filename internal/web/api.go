@@ -18,7 +18,7 @@ func newAPIHandler() *apiHandler { return &apiHandler{} }
 func (h *apiHandler) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/providers", h.handleProvidersCollection)
-	mux.HandleFunc("/api/v1/providers/probe", h.handleProvidersProbe)
+	mux.HandleFunc("POST /api/v1/providers/probe", h.handleProvidersProbe)
 	mux.HandleFunc("/api/v1/usage/", h.handleUsage)
 	mux.HandleFunc("/api/v1/providers/", h.handleProviderItem)
 	mux.HandleFunc("/api/v1/presets", h.handlePresetsCollection)
