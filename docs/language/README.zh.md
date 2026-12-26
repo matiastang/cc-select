@@ -90,18 +90,23 @@ cc-select update --dry-run  # 下载并校验，但不替换二进制
 ```
 
 更新后，已在运行的进程（包括正在运行的 `cc-select gui`）仍是旧版本——重启它们以使用新版本。当有新版本可用时，Web 配置页的页头也会显示更新按钮。
+
 ## 桌面客户端
 
-除 Web 配置页（`cc-select gui`）外，还提供基于 [Wails v3](https://v3.wails.io) 的原生桌面客户端，可从 GitHub Releases 下载：
+从 [GitHub Releases](https://github.com/matiastang/cc-select/releases) 下载基于 [Wails v3](https://v3.wails.io) 的桌面客户端。
 
-- `cc-select-desktop_<version>_darwin_arm64.zip` —— macOS（Apple Silicon；首发未签名，首次打开请「右键 → 打开」）
-- `cc-select-desktop_<version>_windows_x64.zip` —— Windows（首次运行可能有 SmartScreen 提示——「更多信息 → 仍要运行」）
-- `cc-select-desktop_<version>_linux_x64.AppImage` —— Linux
+| 平台 | 下载文件 |
+|---|---|
+| macOS（Apple Silicon） | `cc-select-desktop_<version>_darwin_arm64.zip`，内含 `CC Select.app` |
+| Windows x64 | `cc-select-desktop_<version>_windows_x64.zip` 仅含 `CC Select.exe`。需要安装器时可另行下载 `cc-select-desktop_<version>_windows_x64-installer.exe`。 |
+| Linux x64 | `cc-select-desktop_<version>_linux_x64.AppImage`，运行前请赋予文件执行权限。 |
 
-桌面客户端与 CLI、Web 配置页共享同一份界面、数据（`~/.cc-select/`）与语言偏好。额外能力：系统托盘菜单（点击 provider 即复制 `ccs use <id>`——切换仍发生在你的终端里，保持 shell 级隔离）、应用内一键「安装 ccs 到 PATH」、应用内自更新（与 CLI 同一 GitHub Releases 渠道）、可选的登录自启与关窗驻留托盘。桌面偏好与 CLI 存于同一份 `prefs.json`，在应用内即可切换。
+桌面客户端与 Web 配置页共用界面，与 CLI 共享 `~/.cc-select/` 下的数据和语言偏好。在「桌面端」可设置登录自启和关窗后驻留托盘。点击托盘中的服务商会复制 `ccs use <id>`，在目标终端执行后才会切换。
 
-源码构建：`make desktop-build`（直接运行 `./bin/cc-select-desktop`）或 `make desktop-package`（产出可安装包）。开发流程见 [desktop/README.md](../../desktop/README.md)。
+- 关闭「启动时自动检查更新」也会停止定时检查。你仍可在页头点击「检查更新」。点击「立即更新」下载并校验后，再点击「重启并应用」完成更新。若重启失败，可直接重试，无需重新下载。
+- 点击「安装 ccs 到 PATH」可安装内置的 `cc-select` 可执行文件。要使用 `ccs`，还需完成下方的 Shell 集成。应用会保留比内置版本更新的 CLI、符号链接和识别出的托管安装。通过 Homebrew 或 Scoop 安装的 CLI 请用原包管理器更新。覆盖未识别的同名程序前需要确认。
 
+从源码构建时，先执行 `make desktop-build`，再运行 `./bin/cc-select-desktop`。如需打包，请执行 `make desktop-package`，详见 [desktop/README.md](../../desktop/README.md)。
 
 ## 快速开始
 
@@ -142,6 +147,8 @@ cc-select gui
 cc-select add glm
 ```
 
+如果其他窗口先保存了同一服务商，编辑器会提示冲突并保留草稿。请先复制改动，重新打开该服务商，读取最新配置后再应用改动。若服务商使用密钥认证，更换服务地址或认证字段后，请先重新输入对应的密钥，再测试连接或保存。
+
 ### 3. 查看已添加的服务商
 
 ```bash
@@ -168,7 +175,7 @@ cc-select 是**未签名的开源**二进制。在 Windows 上：
 1. `cc-select` 二进制只**打印** shell 语句（主要是 `export CLAUDE_CONFIG_DIR=...`）。
 2. `ccs()` shell 函数（由 `cc-select init` 注入到 `~/.zshrc` 等启动脚本）在当前 shell 中 `eval` 这些语句。
 
-`cc-select use <provider>` 会导出 `CLAUDE_CONFIG_DIR`，指向独立的 profile 目录（`~/.cc-select/profiles/<provider>/settings.json`）。Claude Code 启动时读取该目录的 env，从而实现“每个终端各自的服务商”。
+选择自定义服务商时，`ccs use <provider>` 会将 `CLAUDE_CONFIG_DIR` 指向当前模式对应的配置目录。Claude Code 启动时会读取其中的 `settings.json`。
 
 ## 隔离模式
 
@@ -208,7 +215,9 @@ claude --continue      # 带完整上下文继续最近一次会话
 
 ## 安全说明
 
-API key 目前以**明文**存储在 `~/.cc-select/profiles/<id>/settings.json` 中（文件权限 `0600`，目录权限 `0700`）。风险等级与 `~/.claude/settings.json` 相同。例外：Mode P 下 profile 文件只存本地代理地址——真实 token 在 `providers.json` 中，由路由 daemon 使用（支持 keychain 占位）。后续计划接入系统 Keychain；keychain 占位机制与 `internal/secrets` 包已实现，待接入 CLI/Web 写入路径。
+系统钥匙串**默认关闭**，`~/.cc-select/providers.json` 可能包含明文密钥。在 Web 配置页或桌面客户端的「安全」中开启后，只有该文件中的 `ANTHROPIC_API_KEY` 和 `ANTHROPIC_AUTH_TOKEN` 会迁入钥匙串。开启期间，清单为新保存和迁移的密钥保留带版本的 `$keychain:` 引用。关闭后已有引用会保留，密钥不会自动写回明文。
+
+在 `full` 和 `settings-only` 直连模式下，Claude Code 仍需从当前配置目录的 `settings.json` 读取**明文密钥**。在 `proxy` 模式下，本地路由服务使用真实密钥，该模式的运行文件中不写入真实密钥。旧版配置首次切换到 `proxy` 时，若环境变量仅存在于原来的 `settings.json` 中，cc-select 会按当前钥匙串偏好将它们导入服务商清单。
 
 ## 构建
 
@@ -218,6 +227,8 @@ make test     # 运行 Go 单元测试
 make vet      # 运行 go vet
 make e2e      # 运行 Playwright 端到端测试
 make check    # 运行所有静态检查（格式、类型、Lint、脚本、mod tidy）
+make quality-coverage       # Go 内部包和前端覆盖率
+go test -race -cover ./desktop  # 桌面端测试，需本机原生构建环境
 ```
 
 ## 本地开发

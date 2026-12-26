@@ -93,16 +93,20 @@ cc-select update --dry-run  # ダウンロードと検証のみ（バイナリ�
 
 ## デスクトップアプリ
 
-Web GUI（`cc-select gui`）に加え、[Wails v3](https://v3.wails.io) 製のネイティブ・デスクトップアプリを GitHub Releases から提供しています：
+[Wails v3](https://v3.wails.io) 製のデスクトップアプリは [GitHub Releases](https://github.com/matiastang/cc-select/releases) からダウンロードできます。
 
-- `cc-select-desktop_<version>_darwin_arm64.zip` —— macOS（Apple Silicon。初期リリースは未署名：初回は「右クリック → 開く」）
-- `cc-select-desktop_<version>_windows_x64.zip` —— Windows（初回実行時に SmartScreen が表示される場合あり——「詳細情報 → 実行」）
-- `cc-select-desktop_<version>_linux_x64.AppImage` —— Linux
+| プラットフォーム | ダウンロードするファイル |
+|---|---|
+| macOS（Apple Silicon） | `cc-select-desktop_<version>_darwin_arm64.zip` に `CC Select.app` が含まれます。 |
+| Windows x64 | `cc-select-desktop_<version>_windows_x64.zip` の中身は `CC Select.exe` のみです。インストーラーが必要な場合は `cc-select-desktop_<version>_windows_x64-installer.exe` を別途ダウンロードしてください。 |
+| Linux x64 | `cc-select-desktop_<version>_linux_x64.AppImage` に実行権限を付けてから起動してください。 |
 
-デスクトップアプリは CLI・Web GUI と同じ UI・データ（`~/.cc-select/`）・言語設定を共有します。追加機能：システムトレイメニュー（プロバイダーをクリックで `ccs use <id>` をコピー——切り替えはターミナルで行うためシェル単位の分離を維持）、アプリ内の「ccs を PATH にインストール」ワンクリック実行、アプリ内セルフアップデート（CLI と同じ GitHub Releases チャンネル）、ログイン時起動とトレイ常駐（任意）。デスクトップ設定は同じ `prefs.json` に保存され、アプリ内で切り替えられます。
+デスクトップアプリは Web GUI と同じ画面を使い、CLI と `~/.cc-select/` のデータと言語設定を共有します。「Desktop」でログイン時の起動とウィンドウを閉じた後のトレイ常駐を設定できます。トレイでプロバイダーを選ぶと `ccs use <id>` がコピーされます。切り替えたいターミナルでこのコマンドを実行してください。
 
-ソースからビルド：`make desktop-build`（`./bin/cc-select-desktop` を実行）または `make desktop-package`（インストーラを生成）。開発フローは [desktop/README.md](../../desktop/README.md)。
+- 「Check for updates on launch」をオフにすると定期確認も停止します。手動で確認するにはヘッダーの「Check for updates」を選びます。「Update now」でダウンロードと検証が終わったら、「Restart and apply」で更新を適用してください。再起動に失敗しても再ダウンロードせずに再試行できます。
+- 「Install ccs to PATH」で同梱の `cc-select` をインストールできます。`ccs` を使うには以下のシェル統合も行ってください。アプリは、同梱版より新しい CLI、シンボリックリンク、パッケージ管理下と判定した CLI を上書きしません。Homebrew や Scoop でインストールした場合は元のパッケージマネージャーで更新してください。識別できない同名の実行ファイルを置き換えるには確認が必要です。
 
+ソースからは `make desktop-build` でビルドし、`./bin/cc-select-desktop` で起動します。パッケージの作成には `make desktop-package` を使います。詳しくは [desktop/README.md](../../desktop/README.md) を参照してください。
 
 ## クイックスタート
 
@@ -143,6 +147,8 @@ CLI から追加することもできます：
 cc-select add glm
 ```
 
+別のウィンドウで同じプロバイダーが先に保存されると、編集中の内容を残したまま競合が通知されます。変更内容をコピーし、プロバイダーを開き直して最新の設定に反映してください。キー認証を使う場合は、接続先の URL や認証フィールドを変更した後、接続テストや保存の前に、その接続先のキーを再入力してください。
+
 ### 3. プロバイダー一覧を表示
 
 ```bash
@@ -169,7 +175,7 @@ cc-select は**未署名のオープンソース**バイナリです。Windows �
 1. `cc-select` バイナリは shell 文（主に `export CLAUDE_CONFIG_DIR=...`）を**表示するだけ**です。
 2. `ccs()` shell 関数（`cc-select init` によって `~/.zshrc` などに注入されます）は、これらの文を現在の shell で `eval` します。
 
-`cc-select use <provider>` は `CLAUDE_CONFIG_DIR` をエクスポートし、独立した profile ディレクトリ（`~/.cc-select/profiles/<provider>/settings.json`）を指します。Claude Code はそのディレクトリの env を読み取るため、ターミナルごとに異なるプロバイダーを使うことができます。
+カスタムプロバイダーを選ぶと、`ccs use <provider>` は選択したモードの設定ディレクトリを `CLAUDE_CONFIG_DIR` に設定します。Claude Code は起動時にそのディレクトリの `settings.json` を読み込みます。
 
 ## 分離モード
 
@@ -209,7 +215,9 @@ Claude Code 内（および非対話シェル / スクリプト）では、バ�
 
 ## セキュリティに関する注意
 
-API キーは現在、`~/.cc-select/profiles/<id>/settings.json` に**平文**で保存されています（ファイル権限 `0600`、ディレクトリ権限 `0700`）。リスクレベルは `~/.claude/settings.json` と同じです。例外：Mode P では profile ファイルにはローカルプロキシアドレスのみが入り——実トークンは `providers.json` にあり、ルーティング daemon が使用します（keychain プレースホルダー対応）。今後、システム Keychain への対応を予定しています。keychain プレースホルダー機構と `internal/secrets` パッケージはすでに実装済みで、CLI/Web の書き込みパスに接続する予定です。
+システムのキーチェーンは**初期設定ではオフ**のため、`~/.cc-select/providers.json` にキーが平文で保存されることがあります。Web GUI またはデスクトップアプリの「Security」で有効にすると、このファイルの `ANTHROPIC_API_KEY` と `ANTHROPIC_AUTH_TOKEN` だけがキーチェーンに移行されます。有効な間、新規保存または移行したキーは一覧にバージョン付きの `$keychain:` 参照として記録されます。オフにしても既存の参照は残り、キーが自動で平文に戻ることはありません。
+
+`full` と `settings-only` では、Claude Code が直接読み込む `settings.json` に**平文のキー**が必要です。`proxy` ではローカルルーターが実際のキーを使い、このモードの実行用ファイルにキーを書き込みません。旧形式の `settings.json` にしか環境変数がない場合、初めて `proxy` に切り替えたときに、現在のキーチェーン設定に従ってその変数がプロバイダーの一覧に取り込まれます。
 
 ## ビルド
 
@@ -219,6 +227,8 @@ make test     # Go ユニットテストを実行
 make vet      # go vet を実行
 make e2e      # Playwright エンドツーエンドテストを実行
 make check    # すべての静的チェック（フォーマット、型、Lint、スクリプト、mod tidy）を実行
+make quality-coverage       # Go の内部パッケージとフロントエンドのカバレッジ
+go test -race -cover ./desktop  # デスクトップのテストにはネイティブビルド環境が必要
 ```
 
 ## ローカル開発
