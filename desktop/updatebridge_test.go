@@ -140,9 +140,20 @@ func TestUpdateBridge_InstallLocked409(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("第一个安装请求未进入 DownloadAndInstall")
 	}
-	rec2 := doReq(h, http.MethodPost, "/api/v1/update")
-	if rec2.Code != http.StatusConflict {
-		t.Fatalf("并发安装应 409, got %d", rec2.Code)
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodPost, "/api/v1/update", http.StatusConflict},
+		{http.MethodPost, "/api/v1/update/restart", http.StatusConflict},
+		{http.MethodGet, "/api/v1/update/check", http.StatusConflict},
+		{http.MethodPost, "/api/v1/update/check", http.StatusMethodNotAllowed},
+		{http.MethodGet, "/api/v1/update/restart", http.StatusMethodNotAllowed},
+	} {
+		rec := doReq(h, tc.method, tc.path)
+		if rec.Code != tc.status {
+			t.Errorf("%s %s returned %d, want %d", tc.method, tc.path, rec.Code, tc.status)
+		}
 	}
 }
 

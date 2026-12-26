@@ -38,22 +38,29 @@ type updateBridge struct {
 func newUpdateBridge(appVersion string, svc updaterService, notify func(string)) http.Handler {
 	b := &updateBridge{appVersion: appVersion, svc: svc, notify: notify}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v1/update/check", b.handleCheck)
-	mux.HandleFunc("/api/v1/update", b.handleInstall)
-	mux.HandleFunc("/api/v1/update/restart", b.handleRestart)
+	mux.HandleFunc("/api/v1/update/check", b.serialized(http.MethodGet, b.handleCheck))
+	mux.HandleFunc("/api/v1/update", b.serialized(http.MethodPost, b.handleInstall))
+	mux.HandleFunc("/api/v1/update/restart", b.serialized(http.MethodPost, b.handleRestart))
 	return mux
 }
 
+// 三个端点共用一个更新状态。先判方法，再尝试取锁，忙时不排队。
+func (b *updateBridge) serialized(method string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != method {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !b.mu.TryLock() {
+			writeJSONError(w, http.StatusConflict, "update in progress")
+			return
+		}
+		defer b.mu.Unlock()
+		next(w, r)
+	}
+}
+
 func (b *updateBridge) handleCheck(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !b.mu.TryLock() {
-		writeJSONError(w, http.StatusConflict, "update in progress")
-		return
-	}
-	defer b.mu.Unlock()
 	// 与 web 端点同构的字段（internal/web/api.go handleUpdateCheck）。
 	out := map[string]any{
 		"currentVersion": b.appVersion,
@@ -87,16 +94,6 @@ func (b *updateBridge) handleCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *updateBridge) handleInstall(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !b.mu.TryLock() {
-		writeJSONError(w, http.StatusConflict, "update in progress")
-		return
-	}
-	defer b.mu.Unlock()
-
 	if b.staged {
 		writeJSONError(w, http.StatusConflict, "update already staged")
 		return
@@ -127,15 +124,6 @@ func (b *updateBridge) handleInstall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *updateBridge) handleRestart(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !b.mu.TryLock() {
-		writeJSONError(w, http.StatusConflict, "update in progress")
-		return
-	}
-	defer b.mu.Unlock()
 	if !b.staged || b.restarting {
 		writeJSONError(w, http.StatusConflict, "no staged update to restart")
 		return
