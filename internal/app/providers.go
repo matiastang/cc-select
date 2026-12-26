@@ -9,11 +9,32 @@ import (
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/router"
+	"github.com/cc-select/cc-select/internal/secrets"
 )
 
 // SaveProvider is shared by CLI and HTTP writers holding config.Lock.
 // Render the profile before publishing metadata. Restore its prior contents on commit failure.
 func (a *App) SaveProvider(p config.Provider, raw []byte) error {
+	old := a.Config.Providers[p.ID].Env
+	if err := secrets.ValidateReferences(p.ID, p.Env, old); err != nil {
+		return err
+	}
+	pending := secrets.Pending{Store: a.Secrets}
+	if a.Prefs.KeychainEnabled {
+		env, err := pending.Protect(p.ID, p.Env)
+		if err != nil {
+			return pending.Abort(err)
+		}
+		p.Env = env
+	}
+	if err := a.publishProvider(p, raw); err != nil {
+		return pending.Abort(err)
+	}
+	secrets.Retire(a.Secrets, p.ID, old, p.Env)
+	return nil
+}
+
+func (a *App) publishProvider(p config.Provider, raw []byte) error {
 	mode := prefs.ResolveMode("", p.IsolationMode, a.Prefs.IsolationMode)
 	p.ProfileMode = mode
 	dir, err := profile.RuntimeDir(p.ID, mode, "")
@@ -67,5 +88,6 @@ func (a *App) DeleteProvider(id string) error {
 		a.Config.Providers[id] = previous
 		return errors.Join(err, config.Save(a.Config))
 	}
+	secrets.Retire(a.Secrets, id, previous.Env, nil)
 	return nil
 }

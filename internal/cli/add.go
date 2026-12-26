@@ -13,7 +13,7 @@ import (
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/presets"
-	"github.com/cc-select/cc-select/internal/secrets"
+
 	"github.com/spf13/cobra"
 )
 
@@ -355,15 +355,6 @@ func upsertProvider(a *app.App, id string, fl addFlags, providerMode prefs.Mode)
 // writeProvider 按解析后的隔离模式构建 profile（SyncProfile），并把 id/name + env 真值 + 模式覆盖 + preset 元数据记入 providers.json。
 // env 含明文敏感值（token）。供 add/edit 共用。
 func writeProvider(a *app.App, id, name string, env map[string]string, providerMode prefs.Mode, presetID, apiFormat, authField string) error {
-	// 钥匙串开关显式开启（默认关）时，保存路径把敏感值占位化（产品决策 2026-08-29）。
-	if err := secrets.ValidateReferences(id, env, a.Config.Providers[id].Env); err != nil {
-		return err
-	}
-	if a.Prefs != nil && a.Prefs.KeychainEnabled {
-		if _, failed := migrateEnvFn(id, env); len(failed) > 0 {
-			return fmt.Errorf("%s %s", i18n.T("cli.mode.migrateFailed"), strings.Join(failed, ", "))
-		}
-	}
 	if name == "" {
 		name = id
 	}
@@ -380,9 +371,4 @@ func writeProvider(a *app.App, id, name string, env map[string]string, providerM
 		return fmt.Errorf(i18n.T("cli.add.profileWriteFailed"), err)
 	}
 	return nil
-}
-
-// migrateEnvFn 是单 env 迁移注入点：生产用系统 keychain，测试换 FakeStore。
-var migrateEnvFn = func(providerID string, env map[string]string) (int, []string) {
-	return secrets.MigrateEnv(secrets.New(), providerID, env)
 }

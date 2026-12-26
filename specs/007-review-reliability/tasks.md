@@ -8,8 +8,8 @@
 
 ## 一、可靠保存
 
-- [ ] T001 [P] [US1] 偏好损坏仍可启动 internal/cli/root.go
-- [ ] T002 [US1] 暂存轮换凭据与失败恢复 internal/secrets/migrate.go、internal/app/providers.go
+- [x] T001 [P] [US1] 偏好损坏仍可启动 internal/cli/root.go
+- [x] T002 [US1] 暂存轮换凭据与失败恢复 internal/secrets/migrate.go、internal/app/providers.go
 - [ ] T003 [US1] 旧 profile 上抬遵守偏好 internal/profile/build.go
 - [ ] T004 [P] [US2] 默认认证切换和空键校验 internal/frontend/src/features/providers/useProviderForm.ts、internal/web/api.go
 - [ ] T005 [US2] 更换目标时凭据失效，保存与探测一致 internal/web/api.go、internal/frontend/src/features/providers/JsonForm.tsx

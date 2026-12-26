@@ -1210,11 +1210,7 @@ func TestSave_WithKeychainEnabledPlaceholders(t *testing.T) {
 	// resolvePlaceholders → SecretGetter）必须共用同一个 FakeStore。任一环节落到
 	// 真实 keychain，测试就随环境翻转——开发机登录钥匙串恰有同名条目会假通过。
 	fake := secrets.NewFake()
-	origEnv := migrateSecretsEnvFn
-	migrateSecretsEnvFn = func(id string, env map[string]string) (int, []string) {
-		return secrets.MigrateEnv(fake, id, env)
-	}
-	defer func() { migrateSecretsEnvFn = origEnv }()
+	useProviderStore(t, fake)
 	origGetter := profile.SecretGetter
 	profile.SecretGetter = fake.Get
 	defer func() { profile.SecretGetter = origGetter }()

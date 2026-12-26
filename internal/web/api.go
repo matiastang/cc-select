@@ -94,10 +94,7 @@ var migrateSecretsFn = func(cfg *config.Config) (int, []string) {
 	return secrets.MigrateAll(secrets.New(), cfg)
 }
 
-// migrateSecretsEnvFn 是保存路径单 env 迁移的注入点（钥匙串开关开启时生效）。
-var migrateSecretsEnvFn = func(providerID string, env map[string]string) (int, []string) {
-	return secrets.MigrateEnv(secrets.New(), providerID, env)
-}
+var providerStore = secrets.New
 
 func (h *apiHandler) routes() *http.ServeMux {
 	mux := http.NewServeMux()
@@ -601,6 +598,12 @@ func lockedApp() (*app.App, func(), error) {
 		release()
 		return nil, nil, err
 	}
+	a.Prefs, err = prefs.Load()
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	a.Secrets = providerStore()
 	return a, release, nil
 }
 
@@ -653,7 +656,7 @@ func (h *apiHandler) createProvider(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "provider already exists")
 		return
 	}
-	envSaved, aerr := providerEnv(in.ID, data, nil)
+	envSaved, aerr := providerEnv(data)
 	if aerr != nil {
 		writeError(w, http.StatusInternalServerError, aerr.Error())
 		return
@@ -738,7 +741,7 @@ func (h *apiHandler) updateProvider(w http.ResponseWriter, r *http.Request, id s
 		writeError(w, http.StatusNotFound, "provider not found")
 		return
 	}
-	envSaved, aerr := providerEnv(id, data, a.Config.Providers[id].Env)
+	envSaved, aerr := providerEnv(data)
 	if aerr != nil {
 		writeError(w, http.StatusInternalServerError, aerr.Error())
 		return
@@ -835,7 +838,7 @@ func normalizeSettings(raw json.RawMessage) ([]byte, error) {
 }
 
 // providerEnv validates the submitted declaration before the shared save.
-func providerEnv(id string, data []byte, stored map[string]string) (map[string]string, error) {
+func providerEnv(data []byte) (map[string]string, error) {
 	var settings map[string]any
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return nil, fmt.Errorf(i18n.T("profile.parseGlobalSettings"), err)
@@ -845,21 +848,6 @@ func providerEnv(id string, data []byte, stored map[string]string) (map[string]s
 	for k, v := range envAny {
 		if s, ok := v.(string); ok {
 			env[k] = s
-		}
-	}
-	// 钥匙串开关显式开启（默认关）时，保存路径把敏感值占位化（产品决策 2026-08-29）。
-	// 偏好读取失败必须 fail-closed（评审 P1）：开着钥匙串的用户不得因 prefs.json
-	// 损坏被静默降级为明文保存——宁可让本次保存失败并报错。
-	pr, perr := prefs.Load()
-	if perr != nil {
-		return nil, perr
-	}
-	if err := secrets.ValidateReferences(id, env, stored); err != nil {
-		return nil, err
-	}
-	if pr.KeychainEnabled {
-		if _, failed := migrateSecretsEnvFn(id, env); len(failed) > 0 {
-			return nil, fmt.Errorf("keychain migration failed: %s", strings.Join(failed, ", "))
 		}
 	}
 	return env, nil
