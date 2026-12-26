@@ -415,7 +415,7 @@ describe("JsonForm", () => {
     expect(postCall).toBeDefined();
     const body = JSON.parse(postCall!.init!.body as string);
     expect(body.preset).toBe("deepseek");
-    expect(body.apiKey).toBe("sk-wizard");
+    expect(body.settings.env.ANTHROPIC_AUTH_TOKEN).toBe("sk-wizard");
   });
 
   it("编辑预设时只填充已存配置，切换语言和保存不得重置表单", async () => {

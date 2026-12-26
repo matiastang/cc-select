@@ -147,3 +147,28 @@ it.each(["github-copilot", "claude-official"])(
     expect(JSON.parse(calls.mock.lastCall![1].body).preset).toBe(id);
   },
 );
+
+it("creates a full preset with the exact edited JSON and metadata", async () => {
+  const saved = await createFrom("deepseek");
+  change("provider-mode-select", "full");
+  change("provider-api-key-input", "fresh");
+  const doc = json();
+  delete doc.env.ANTHROPIC_MODEL;
+  doc.permissions = { deny: ["Read(.env)"] };
+  change("provider-json-textarea", JSON.stringify(doc));
+  save();
+  await waitFor(() => expect(saved).toHaveBeenCalled());
+  const body = JSON.parse(calls.mock.lastCall![1].body);
+  expect(body.settings).toEqual(doc);
+  expect(body).toMatchObject({ preset: "deepseek", isolationMode: "full", authField: token });
+  expect(body).not.toHaveProperty("apiKey");
+});
+it("does not silently restore a deleted preset URL during validation", async () => {
+  await createFrom("deepseek");
+  const doc = json();
+  delete doc.env.ANTHROPIC_BASE_URL;
+  doc.env[token] = "fresh";
+  change("provider-json-textarea", JSON.stringify(doc));
+  save();
+  expect(get("provider-form-error")).toHaveTextContent("ANTHROPIC_BASE_URL");
+});

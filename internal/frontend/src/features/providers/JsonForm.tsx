@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { IsolationMode } from "../../types";
 import { API_BASE } from "../../constants";
-import { CUSTOM_PRESET_ID, applyPresetTemplate, placeholdersIn } from "../../presets/presets";
+import { CUSTOM_PRESET_ID, placeholdersIn } from "../../presets/presets";
 import { useProviderDraft, useProviderFields, type JsonFormProps } from "./useProviderForm";
 import { PresetSelect } from "./PresetSelect";
 import { EnvFieldEditor } from "./EnvFieldEditor";
@@ -131,40 +131,20 @@ type SectionProps = {
 };
 
 function providerPayload({ form, fields }: SectionProps) {
-  const { name, isolationMode, presetId, settings, isEdit } = form;
-  const { env, authField, apiFormat } = fields;
-  const isPresetMode = presetId !== CUSTOM_PRESET_ID;
-  const apiKeyValue = env[authField] || "";
-
-  const baseBody = {
+  const { name, isolationMode, presetId, settings } = form;
+  const { env, authField, apiFormat, oauth } = fields;
+  // The wizard already applied the template. Reapplying it would undo explicit deletions.
+  const cleanEnv = { ...env };
+  delete cleanEnv._api_format;
+  delete cleanEnv._auth_field;
+  return {
     name,
     isolationMode,
     apiFormat,
-    authField,
+    authField: oauth ? undefined : authField,
+    preset: presetId !== CUSTOM_PRESET_ID ? presetId : undefined,
+    settings: { ...settings, env: cleanEnv },
   };
-
-  let body: Record<string, unknown>;
-  if (!isEdit && isPresetMode) {
-    // Preset 模式下后端用 preset + apiKey + overrides 重新生成 settings。
-    const overrides: Record<string, string> = {};
-    for (const [k, v] of Object.entries(env)) {
-      if (k === authField || k === "_api_format" || k === "_auth_field") continue;
-      overrides[k] = v;
-    }
-    body = { ...baseBody, preset: presetId, apiKey: apiKeyValue, overrides };
-  } else {
-    // 编辑时提交原始快照，防止后端套用变更后的模板或恢复已删除字段。
-    const cleanEnv = { ...env };
-    delete cleanEnv._api_format;
-    delete cleanEnv._auth_field;
-    body = {
-      ...baseBody,
-      preset: isPresetMode ? presetId : undefined,
-      settings: { ...settings, env: cleanEnv },
-    };
-  }
-
-  return body;
 }
 
 function validate(
@@ -172,7 +152,7 @@ function validate(
   isEdit: boolean,
   t: TFunction<"providers">,
 ): boolean {
-  const { id, presetDetail, setErr } = form;
+  const { id, setErr } = form;
   const { env, requiredEnvKeys, jsonError } = fields;
   if (!isEdit && !id.trim()) {
     setErr(t("errors.missingId"));
@@ -184,10 +164,8 @@ function validate(
     return false;
   }
 
-  // 合并 preset 模板（如果有）与当前 env 得到待校验的最终 env。
-  const mergedEnv = !isEdit && presetDetail ? applyPresetTemplate(presetDetail, env) : { ...env };
   const missing = Array.from(requiredEnvKeys).filter((key) => {
-    const val = mergedEnv[key] || "";
+    const val = env[key] || "";
     return val === "" || placeholdersIn(val).length > 0;
   });
   if (missing.length > 0) {
