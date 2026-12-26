@@ -180,14 +180,16 @@ func syncFull(id string, env map[string]string) (string, []string, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	dir, err := EnsureRaw(id, data) // 创建目录 + 原子写 settings.json
+	// Complete fallible link cleanup before publishing any new runtime credentials.
+	dir, err := Dir(id)
 	if err != nil {
 		return "", nil, err
 	}
-	if err := pruneNonSettings(dir); err != nil {
+	if err := pruneNonSettings(dir); err != nil && !os.IsNotExist(err) {
 		return "", nil, fmt.Errorf(i18n.T("profile.cleanIsolation"), err)
 	}
-	return dir, nil, nil
+	_, err = writeSettings(dir, data)
+	return dir, nil, err
 }
 
 // syncSettingsOnly 写合并后的 settings.json + 链接共享 ~/.claude 其余条目。

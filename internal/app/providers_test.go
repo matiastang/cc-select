@@ -86,3 +86,39 @@ func TestPublishThenDelete(t *testing.T) {
 		t.Error("orphaned credential")
 	}
 }
+
+func TestFullCleanupFailureLeavesRuntimeUntouched(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
+	t.Setenv("CC_SELECT_CLAUDE_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	a, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := secrets.NewFake()
+	a.Secrets = store
+	a.Prefs.KeychainEnabled = true
+	old := profile.SecretGetter
+	profile.SecretGetter = store.Get
+	defer func() { profile.SecretGetter = old }()
+	for _, exists := range []bool{false, true} {
+		p := config.Provider{ID: "demo", IsolationMode: prefs.ModeFull, Env: map[string]string{config.AuthTokenVar: "replacement"}}
+		if exists {
+			if _, err := profile.EnsureRaw(p.ID, []byte(`{"env":{"ANTHROPIC_AUTH_TOKEN":"original"}}`)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, err := profile.ReadRaw(p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = a.SaveProvider(p, nil); err == nil {
+			t.Fatal("expected failure resolving the directory of shared links")
+		}
+		after, err := profile.ReadRaw(p.ID)
+		if err != nil || string(after) != string(before) {
+			t.Errorf("failed save changed runtime settings, existing=%v", exists)
+		}
+	}
+}
