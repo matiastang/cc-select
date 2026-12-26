@@ -211,3 +211,38 @@ it.each([
   expect(get("provider-form-error")).toHaveTextContent(message);
   expect(calls.mock.calls.some(([, init]) => init?.method)).toBe(false);
 });
+
+describe("legacy authentication metadata", () => {
+  const field = "ANTHROPIC_API_KEY";
+  const base = { ANTHROPIC_BASE_URL: url, ANTHROPIC_MODEL: "m" };
+  it.each(["legacy-value", "$keychain:cc-select:demo:ANTHROPIC_API_KEY"])(
+    "uses an existing API key %s without creating a token",
+    async (value) => {
+      const env = { ...base, [field]: value, EXTRA: "untouched" };
+      const saved = await edit({ settings: { env } });
+      expect(get("provider-auth-field-select")).toHaveValue(field);
+      expect(get("provider-api-key-input")).toHaveValue(value);
+      fireEvent.click(get("probe-test-button"));
+      await screen.findByTestId("probe-result");
+      expect(JSON.parse(calls.mock.lastCall![1].body)).toEqual({
+        providerId: "demo",
+        env: { ...base, [field]: value },
+      });
+      save();
+      await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+      const body = JSON.parse(calls.mock.lastCall![1].body);
+      expect(body.authField).toBe(field);
+      expect(body.settings.env).toEqual(env);
+    },
+  );
+  it("sends only the selected credential to the probe and preserves both on an unchanged save", async () => {
+    const env = { ...base, [token]: "keep", [field]: "active" };
+    const saved = await edit({ settings: { env }, authField: field });
+    fireEvent.click(get("probe-test-button"));
+    await screen.findByTestId("probe-result");
+    expect(JSON.parse(calls.mock.lastCall![1].body).env).toEqual({ ...base, [field]: "active" });
+    save();
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(JSON.parse(calls.mock.lastCall![1].body).settings.env).toEqual(env);
+  });
+});

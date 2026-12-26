@@ -236,7 +236,14 @@ function Credentials({ form, fields, providerId }: SectionProps & { providerId?:
       )}
       {!loading && !requestedPreset && !oauth && (
         <div className="flex items-end">
-          <ProbeButton providerId={providerId} env={() => ({ ...env, [authField]: apiKey })} />
+          <ProbeButton
+            providerId={providerId}
+            env={() => ({
+              ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL,
+              ANTHROPIC_MODEL: env.ANTHROPIC_MODEL,
+              [authField]: apiKey,
+            })}
+          />
         </div>
       )}
     </>

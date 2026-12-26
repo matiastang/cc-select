@@ -332,7 +332,11 @@ function settingsForEdit(detail: ProviderDetail) {
   if (detail.apiFormat && !loadedEnv._api_format) {
     loadedEnv._api_format = detail.apiFormat;
   }
-  if (detail.authField && !loadedEnv._auth_field) {
+  // Legacy CLI profiles can have a key without auth metadata. Infer it only on load
+  // so clearing the field later cannot switch to a different credential.
+  if (!loadedEnv.ANTHROPIC_AUTH_TOKEN && loadedEnv.ANTHROPIC_API_KEY) {
+    loadedEnv._auth_field = "ANTHROPIC_API_KEY";
+  } else if (detail.authField && !loadedEnv._auth_field) {
     loadedEnv._auth_field = detail.authField;
   }
   return loadedSettings;
