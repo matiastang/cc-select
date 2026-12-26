@@ -10,14 +10,12 @@ import (
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/cc-select/cc-select/internal/presets"
-	"github.com/cc-select/cc-select/internal/probe"
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/rcinteg"
 	"github.com/cc-select/cc-select/internal/router"
 	"github.com/cc-select/cc-select/internal/routes"
 	"github.com/cc-select/cc-select/internal/secrets"
 	"github.com/cc-select/cc-select/internal/updater"
-	"github.com/cc-select/cc-select/internal/usage"
 	"github.com/cc-select/cc-select/internal/version"
 	"net/http"
 	"os"
@@ -121,130 +119,6 @@ func (h *apiHandler) handleProviderItem(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
-
-// probeTargetOverride 测试注入点：base URL → 实际探测地址（hermetic）。
-// 生产为 nil——探测始终发往用户配置的服务商地址。
-var probeTargetOverride map[string]string
-
-// handleProvidersProbe 处理 POST /api/v1/providers/probe（specs/004 T016 / FR-016-017）。
-// 表单未保存也可测：body 即最终 env。仅手动触发，后端不做任何自动调用。
-func (h *apiHandler) handleProvidersProbe(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	var body struct {
-		ProviderID string            `json:"providerId"`
-		Env        map[string]string `json:"env"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Env == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid body: expect env object"})
-		return
-	}
-
-	env := body.Env
-	if err := resolveProbeAuth(body.ProviderID, env); err != nil {
-		writeJSON(w, http.StatusBadRequest, probe.Result{Error: &probe.ProbeError{Kind: probe.ErrAuth, Message: err.Error()}})
-		return
-	}
-	if t, ok := probeTargetOverride[env["ANTHROPIC_BASE_URL"]]; ok {
-		env = cloneEnvWithBase(env, t)
-	}
-
-	// 前置校验（contracts/api.md §2.3）：缺认证/缺模型语义 → 400（对齐 probe 的 invalid 分类）
-	hasAuth := env["ANTHROPIC_AUTH_TOKEN"] != "" || env["ANTHROPIC_API_KEY"] != ""
-	if !hasAuth {
-		writeError(w, http.StatusBadRequest, "missing_auth")
-		return
-	}
-	if env["ANTHROPIC_BASE_URL"] != "" && env["ANTHROPIC_MODEL"] == "" {
-		writeError(w, http.StatusBadRequest, "missing_model")
-		return
-	}
-
-	res := probe.Probe(r.Context(), env, nil)
-	writeJSON(w, http.StatusOK, res)
-}
-
-func cloneEnvWithBase(env map[string]string, baseURL string) map[string]string {
-	out := make(map[string]string, len(env))
-	for k, v := range env {
-		out[k] = v
-	}
-	out["ANTHROPIC_BASE_URL"] = baseURL
-	return out
-}
-
-// usageSelect / usageEnvOverride 是限额查询的测试注入点（hermetic）。
-// 生产：usageSelect = usage.Select（按 base URL host 匹配），env 不改写。
-var (
-	usageSelect      = usage.Select
-	usageEnvOverride func(env map[string]string) map[string]string
-)
-
-// handleUsage 处理 POST /api/v1/usage/{providerId}（specs/004 T020 / FR-018-020）。
-// 每次调用即实时查询（仅手动刷新，无服务端缓存）；适配器网络失败 → 200 + error 字段
-// （前端呈现错误与重试），provider 缺失才是 404（contracts/api.md §2.4）。
-func (h *apiHandler) handleUsage(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/v1/usage/")
-	if id == "" || strings.Contains(id, "/") {
-		writeError(w, http.StatusNotFound, "provider not found")
-		return
-	}
-
-	a, err := app.New()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if _, ok := a.Config.Providers[id]; !ok {
-		writeError(w, http.StatusNotFound, "provider not found")
-		return
-	}
-
-	env, err := profile.ReadEnv(id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "read provider env: "+err.Error())
-		return
-	}
-	// Mode P 派生产物保护（specs/001，与 displayedEnv/toDetailDTO 同源）：profile 被
-	// use(proxy) 覆写为仅代理 BASE_URL 时，真值在 providers.json——查询须用真值，
-	// 否则适配器按 127.0.0.1 错配兜底，且无 token 裸打本地 router 必 401（auth failed）。
-	if truth := a.Config.Providers[id].Env; len(truth) > 0 && isProxyArtifactEnv(env) {
-		env = truth
-	}
-	// 钥匙串开启时 env 真值是 $keychain: 占位——解析后再探测，否则必然 401。
-	env = profile.ResolveKeychainEnv(env)
-
-	adapter := usageSelect(env["ANTHROPIC_BASE_URL"])
-	queryEnv := env
-	if usageEnvOverride != nil {
-		queryEnv = usageEnvOverride(env)
-	}
-
-	if adapter == nil {
-		writeJSON(w, http.StatusOK, usage.Report{Supported: false, FetchedAt: timeNowUTC(), Reason: "no_public_endpoint"})
-		return
-	}
-	rep, qerr := usage.QueryWith(r.Context(), queryEnv, adapter)
-	if qerr != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"supported":  false,
-			"providerId": id,
-			"fetchedAt":  timeNowUTC(),
-			"error":      qerr.Error(),
-		})
-		return
-	}
-	rep.ProviderID = id
-	writeJSON(w, http.StatusOK, rep)
-}
-
-func timeNowUTC() time.Time { return time.Now().UTC() }
 
 //   - GET  → {"isolationMode": "settings-only" | "full"}（未设置时返回默认）
 //   - PUT  → 同结构，设置全局模式。
