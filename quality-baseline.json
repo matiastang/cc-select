@@ -30,7 +30,9 @@
     "knip-frontend": { "count": 11, "metric": "issues" }
   },
   "coverage": {
-    "go-statements-min": 75
+    "go-statements-min": 75,
+    "tools-statements-min": 55,
+    "desktop-statements-min": 57
   },
   "fileLines": {
     "go-max": 1000

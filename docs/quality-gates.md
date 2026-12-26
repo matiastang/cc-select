@@ -12,7 +12,7 @@
 | Go 规模/复杂度/重复/死代码 | golangci-lint v2.15.0（go.mod `tool` 指令） | [.golangci.yml](../.golangci.yml) | ✅ 增量 | ✅ 全量 |
 | Go 文件行数 | tools/qualitygate | [quality-baseline.json](../quality-baseline.json) `fileLines.go-max: 1000` | ✅ | ✅ |
 | 前端规模/复杂度 | eslint 9（5 条规则） | [eslint.config.js](../internal/frontend/eslint.config.js) | ✅ staged | ✅ 全量 |
-| 覆盖率 | vitest thresholds + qualitygate | baseline `coverage` + vitest.config.ts | ❌ | ✅（test job） |
+| 覆盖率 | vitest thresholds + qualitygate | baseline `coverage` + vitest.config.ts | ❌ | ✅（Go 核心和桌面在 test，Vitest 和工具在 lint） |
 | 重复代码（跨语言） | jscpd v5.4.2 | baseline `counters.jscpd-*` | ❌ | ✅ |
 | 死代码（前端） | knip v6.44.1 | baseline `counters.knip-frontend` | ❌ | ✅ |
 | 依赖漏洞 | govulncheck v1.9.0 + npm audit | 可触达口径 | ❌ | ✅ lint job |

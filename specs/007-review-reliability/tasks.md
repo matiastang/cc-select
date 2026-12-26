@@ -20,22 +20,22 @@
 - [x] T007 [P] [US2] status 读取显式终端 internal/cli/route.go
 - [x] T008 [US2] 添加参数优先级 internal/cli/add.go
 - [x] T009 [US2] 编辑删除不恢复模板 internal/cli/edit.go
-- [ ] T010 [US2] 清理生成的旧模型选项 internal/profile/modelpicker.go
+- [x] T010 [US2] 清理生成的旧模型选项 internal/profile/modelpicker.go
 - [x] T011 [P] [US2] OAuth 必填项 internal/frontend/src/features/providers/useProviderForm.ts
-- [ ] T012 [US2] 预设创建保留完整设置 internal/frontend/src/features/providers/JsonForm.tsx、internal/web/api.go
-- [ ] T013 [US2] 代理标签和下拉 internal/frontend/src/features/providers/ProviderCard.tsx
+- [x] T012 [US2] 预设创建保留完整设置 internal/frontend/src/features/providers/JsonForm.tsx、internal/web/api.go
+- [x] T013 [US2] 代理标签和下拉 internal/frontend/src/features/providers/ProviderCard.tsx
 - [ ] T014 [US2] 列表错误、重试 internal/frontend/src/features/providers/ProvidersModule.tsx
 - [ ] T015 [US2] 精确验证非法 JSON internal/frontend/e2e/providers.spec.ts
-- [ ] T016 [P] [US3] 桌面暂存、重启和失败重试 desktop/updatebridge.go、internal/frontend/src/features/about/CheckUpdateButton.tsx
-- [ ] T017 [US3] Windows 更新包布局 .github/workflows/release.yml、scripts/desktop_release.py
-- [ ] T018 [US3] Linux AppImage 路径隔离 desktop/build/linux/Taskfile.yml、desktop/cliinstall.go
+- [x] T016 [P] [US3] 桌面暂存、重启和失败重试 desktop/updatebridge.go、internal/frontend/src/features/about/CheckUpdateButton.tsx
+- [x] T017 [US3] Windows 更新包布局 .github/workflows/release.yml、scripts/desktop_release.py
+- [x] T018 [US3] Linux AppImage 路径隔离 desktop/build/linux/Taskfile.yml、desktop/cliinstall.go
 - [ ] T019 [US3] 自动检查偏好与手动查询 desktop/main.go、internal/frontend/src/App.tsx
 - [ ] T020 [US3] 防止降级和覆盖托管 CLI desktop/cliinstall.go
 - [ ] T021 [US3] 自启同步失败恢复 desktop/settings.go
 
 ## 三、质量与回归
 
-- [ ] T022 [US4] CI 执行前端覆盖率、工具测试和桌面覆盖率 .github/workflows/ci.yml
+- [x] T022 [US4] CI 执行前端覆盖率、工具测试和桌面覆盖率 .github/workflows/ci.yml
 - [ ] T023 [US4] 列表快照与基准 internal/profile/profile.go、internal/web/api.go
 - [ ] T024 [US4] 拆分处理器移除文件长度豁免 internal/web/api.go、quality-baseline.json
 - [ ] T025 [P] [US4] 前端入口、模式模块和异常分支测试 internal/frontend/src/App.tsx
