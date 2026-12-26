@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"github.com/cc-select/cc-select/internal/config"
@@ -63,21 +64,29 @@ func (a *desktopAPI) handleSettingsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	// 先服务后落盘：autostart/tray 等 OS 层注册失败 → 503，prefs 不变更。
-	if a.SyncServices != nil {
-		if err := a.SyncServices(next); err != nil {
-			writeJSONError(w, http.StatusServiceUnavailable, err.Error())
-			return
-		}
-	}
-
 	p, err := a.LoadPrefs()
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	old := p.LoadDesktop()
+	sync := a.SyncServices != nil && old.AutoStart != next.AutoStart
+	if sync {
+		if err := a.SyncServices(next); err != nil {
+			writeJSONError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+	}
 	p.Desktop = &next
 	if err := a.SavePrefs(p); err != nil {
+		if sync {
+			if undoErr := a.SyncServices(old); undoErr != nil {
+				writeJSONBody(w, http.StatusInternalServerError, map[string]any{
+					"error": fmt.Sprintf("%v; autostart rollback failed: %v", err, undoErr), "rollbackFailed": true,
+				})
+				return
+			}
+		}
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

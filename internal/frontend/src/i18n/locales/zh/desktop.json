@@ -20,6 +20,8 @@
     "loadFailed": "读取桌面信息失败"
   },
   "settings": {
+    "loadFailed": "无法读取桌面偏好，请重新打开此页。",
+    "rollbackFailed": "保存和恢复均失败，请检查系统登录项。",
     "autoUpdateCheck": "启动时自动检查更新",
     "saveFailed": "保存失败",
     "syncFailed": "系统设置同步失败（如自启被策略禁用），已保持原状态",

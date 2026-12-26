@@ -33,6 +33,7 @@ function useDesktopSettings() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   // 桌面偏好（US3 起：autoUpdateCheck；US4/US5 增 trayResident/autoStart 开关）。
+  const [settingsReady, setSettingsReady] = useState(false);
   const [settings, setSettings] = useState<DesktopSettingsState>({
     trayResident: true,
     autoStart: false,
@@ -57,16 +58,29 @@ function useDesktopSettings() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setSettingsReady(false);
     void (async () => {
       try {
         if (!(await loadInfo())) return; // web 模式：不发桌面专属请求
         const r = await fetch("./api/v1/desktop/settings");
-        if (r.ok) setSettings((await r.json()) as DesktopSettingsState);
+        if (!active) return;
+        if (!r.ok) {
+          setError(t("settings.loadFailed"));
+          return;
+        }
+        const saved = (await r.json()) as DesktopSettingsState;
+        if (!active) return;
+        setSettings(saved);
+        setSettingsReady(true);
       } catch {
-        setHidden(true);
+        if (active) setError(t("settings.loadFailed"));
       }
     })();
-  }, [loadInfo]);
+    return () => {
+      active = false;
+    };
+  }, [loadInfo, t]);
 
   // toggleSetting PUT 全量对象（契约 §3.2）；失败回滚显示态（服务端未落盘）。
   const toggleSetting = async (key: keyof DesktopSettingsState) => {
@@ -84,7 +98,8 @@ function useDesktopSettings() {
         return; // 不更新本地态（服务端整体回滚）
       }
       if (!r.ok) {
-        setError(t("settings.saveFailed"));
+        const d = await r.json().catch(() => ({}));
+        setError(t(d.rollbackFailed ? "settings.rollbackFailed" : "settings.saveFailed"));
         return;
       }
       setSettings(next);
@@ -127,15 +142,37 @@ function useDesktopSettings() {
     }
   };
 
-  return { hidden, info, settings, install, toggleSetting, notice, error, busy, conflict };
+  return {
+    hidden,
+    info,
+    settings,
+    settingsReady,
+    install,
+    toggleSetting,
+    notice,
+    error,
+    busy,
+    conflict,
+  };
 }
 
 export function DesktopSettings() {
   const { t } = useTranslation("desktop");
-  const { hidden, info, settings, install, toggleSetting, notice, error, busy, conflict } =
-    useDesktopSettings();
+  const {
+    hidden,
+    info,
+    settings,
+    settingsReady,
+    install,
+    toggleSetting,
+    notice,
+    error,
+    busy,
+    conflict,
+  } = useDesktopSettings();
   if (hidden || !info) return null;
   const blocked = blockedReason(info, conflict);
+  const settingsDisabled = busy || !settingsReady;
   const { cli } = info;
   return (
     <Card>
@@ -169,7 +206,7 @@ export function DesktopSettings() {
             data-testid="desktop-autoupdate-toggle"
             type="checkbox"
             checked={settings.autoUpdateCheck}
-            disabled={busy}
+            disabled={settingsDisabled}
             onChange={() => void toggleSetting("autoUpdateCheck")}
           />{" "}
           {t("settings.autoUpdateCheck")}
@@ -179,7 +216,7 @@ export function DesktopSettings() {
             data-testid="desktop-autostart-toggle"
             type="checkbox"
             checked={settings.autoStart}
-            disabled={busy}
+            disabled={settingsDisabled}
             onChange={() => void toggleSetting("autoStart")}
           />{" "}
           {t("settings.autoStart")}
@@ -189,7 +226,7 @@ export function DesktopSettings() {
             data-testid="desktop-tray-toggle"
             type="checkbox"
             checked={settings.trayResident}
-            disabled={busy}
+            disabled={settingsDisabled}
             onChange={() => void toggleSetting("trayResident")}
           />{" "}
           {t("settings.trayResident")}

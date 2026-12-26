@@ -89,7 +89,7 @@ func main() {
 	})
 
 	updaterRef.svc = app.Updater
-	autostartRef.svc = app.Autostart
+	autostartRef.svc = loginService(app.Autostart)
 	initUpdater(app, appVersion)
 
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{

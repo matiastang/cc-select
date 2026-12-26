@@ -20,6 +20,8 @@
     "loadFailed": "Failed to load desktop info"
   },
   "settings": {
+    "loadFailed": "Could not load desktop settings. Reopen this page.",
+    "rollbackFailed": "Could not save or restore settings. Check your system login items.",
     "autoUpdateCheck": "Check for updates on launch",
     "saveFailed": "Save failed",
     "syncFailed": "System service sync failed (e.g. autostart disabled by policy); previous state kept",
