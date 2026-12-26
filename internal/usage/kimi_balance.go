@@ -2,21 +2,13 @@ package usage
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/cc-select/cc-select/internal/probe"
 )
 
-const (
-	maxUsageBody = 128 << 10
-
-	balancePath = "/v1/users/me/balance"
-)
+const balancePath = "/v1/users/me/balance"
 
 // kimiBalance 适配 Kimi 开放平台余额端点（research §2.3）：GET {base}/v1/users/me/balance，
 // Authorization: Bearer <token>。仅开放平台 host（api.moonshot.cn/.com）注册；
@@ -31,38 +23,12 @@ func (kimiBalance) Match(baseURL string) bool {
 }
 
 func (kimiBalance) Query(ctx context.Context, env map[string]string, opts *probe.Options) (*Report, error) {
-	token := strings.TrimSpace(env["ANTHROPIC_AUTH_TOKEN"])
-	if token == "" {
-		return nil, fmt.Errorf("missing ANTHROPIC_AUTH_TOKEN")
-	}
-	base := strings.TrimRight(strings.TrimSpace(env["ANTHROPIC_BASE_URL"]), "/")
-	endpoint := base + balancePath
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-
-	resp, err := probe.NewClient(opts).Do(req)
-	if err != nil {
-		return nil, sanitizeErr(err, token)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxUsageBody))
-	if err != nil {
-		return nil, sanitizeErr(err, token)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, sanitizeErr(fmt.Errorf("balance endpoint status %d", resp.StatusCode), token)
-	}
-
 	var payload struct {
 		AvailableBalance float64 `json:"available_balance"`
 		Balance          float64 `json:"balance"`
 	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, sanitizeErr(err, token)
+	if err := getUsageJSON(ctx, env, opts, "balance", balanceRequest, &payload); err != nil {
+		return nil, err
 	}
 
 	now := time.Now().UTC()
@@ -77,4 +43,15 @@ func (kimiBalance) Query(ctx context.Context, env map[string]string, opts *probe
 			{Type: WindowBalance, Used: f64(used), Limit: f64(payload.Balance)},
 		},
 	}, nil
+}
+
+func balanceRequest(ctx context.Context, base, token string) (*http.Request, error) {
+	endpoint := base + balancePath
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return req, nil
 }
