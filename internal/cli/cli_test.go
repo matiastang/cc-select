@@ -40,8 +40,9 @@ func resetFlags() {
 	useModeFlag = ""
 	initShellFlag = ""
 	removeForce = false
-	routeTIDFlag = ""
-	routeOlderThanFlag = ""
+	for _, cmd := range []*cobra.Command{routeSwitchCmd, routeStatusCmd} {
+		cmd.Flags().Lookup("tid").Changed = false
+	}
 	routePruneOlderFlag = "168h"
 }
 

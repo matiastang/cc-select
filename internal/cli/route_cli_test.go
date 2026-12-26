@@ -422,3 +422,38 @@ func TestRouteSwitch_CorruptSettingsSwitchSucceedsWithWarning(t *testing.T) {
 		t.Fatalf("路由表真值不受刷新失败影响: %+v", e)
 	}
 }
+
+func TestRouteTIDExplicitOverridesAndRejectsInvalid(t *testing.T) {
+	setTempCfg(t)
+	writeProviders(t)
+	t.Setenv("CC_SELECT_PROXY_ADDR", "127.0.0.1:0")
+	active, other, err := twoTIDs(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(config.TerminalIDVar, active)
+	for id, provider := range map[string]string{active: "glm", other: "minimax"} {
+		if err := routes.Set(id, provider); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, err := execRoot(t, "", "route", "status", "--tid", other)
+	if err != nil || !strings.Contains(out, "tid="+shortTID(other)+" provider=minimax ") || strings.Contains(out, other) {
+		t.Errorf("unexpected status: %q, %v", out, err)
+	}
+	for _, value := range []string{"bad", ""} {
+		for _, args := range [][]string{{"route", "status"}, {"route", "switch", "minimax"}} {
+			args = append(args, "--tid="+value)
+			if _, _, err := execRoot(t, "", args...); err == nil {
+				t.Errorf("accepted %v", args)
+			}
+		}
+	}
+	if e, _ := routes.Get(active); e.Provider != "glm" {
+		t.Fatal("invalid flag changed inherited route")
+	}
+	t.Setenv(config.TerminalIDVar, "")
+	if _, _, err := execRoot(t, "", "route", "status", "--tid", other); err != nil {
+		t.Fatalf("explicit TID without inherited TID: %v", err)
+	}
+}

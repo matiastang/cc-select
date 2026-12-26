@@ -20,11 +20,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	routeTIDFlag        string
-	routeOlderThanFlag  string
-	routePruneOlderFlag string
-)
+var routePruneOlderFlag string
 
 var routeCmd = &cobra.Command{
 	Use: "route",
@@ -69,8 +65,8 @@ func init() {
 	localizeCmd(routeStatusCmd, "cli.route.status.short", "cli.route.status.long")
 	localizeCmd(routePruneCmd, "cli.route.prune.short", "cli.route.prune.long")
 	routeCmd.AddCommand(routeSwitchCmd, routeListCmd, routeStatusCmd, routePruneCmd)
-	routeSwitchCmd.Flags().StringVar(&routeTIDFlag, "tid", "", "")
-	routeStatusCmd.Flags().StringVar(&routeOlderThanFlag, "tid", "", "")
+	routeSwitchCmd.Flags().String("tid", "", "")
+	routeStatusCmd.Flags().String("tid", "", "")
 	routePruneCmd.Flags().StringVar(&routePruneOlderFlag, "older-than", "168h", "")
 	localizeFlag(routeSwitchCmd, "tid", "cli.route.tidFlag")
 	localizeFlag(routeStatusCmd, "tid", "cli.route.tidFlag")
@@ -80,10 +76,10 @@ func init() {
 
 // resolveRouteTID 解析终端身份：--tid 优先于 env CC_SELECT_TID（claude 的
 // Bash 子进程会继承该 env，这正是会话内切换可达的机制，研究 D6）。
-func resolveRouteTID() (string, error) {
-	tid := routeTIDFlag
-	if tid == "" {
-		tid = envOrDefault(config.TerminalIDVar)
+func resolveRouteTID(cmd *cobra.Command) (string, error) {
+	tid := envOrDefault(config.TerminalIDVar)
+	if flag := cmd.Flags().Lookup("tid"); flag != nil && flag.Changed {
+		tid = flag.Value.String()
 	}
 	if tid == "" {
 		return "", errors.New(i18n.T("cli.route.noTID"))
@@ -95,7 +91,7 @@ func resolveRouteTID() (string, error) {
 }
 
 func runRouteSwitch(cmd *cobra.Command, target string) error {
-	tid, err := resolveRouteTID()
+	tid, err := resolveRouteTID(cmd)
 	if err != nil {
 		return err
 	}
@@ -178,7 +174,7 @@ func runRouteList(cmd *cobra.Command) error {
 }
 
 func runRouteStatus(cmd *cobra.Command) error {
-	tid, err := resolveRouteTID()
+	tid, err := resolveRouteTID(cmd)
 	if err != nil {
 		return err
 	}
