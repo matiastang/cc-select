@@ -41,6 +41,7 @@ func TestAutostartSync_EnableDisableMapping(t *testing.T) {
 }
 
 func TestAutostartSync_FailurePropagatesAndRollsBackPrefs(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
 	fa := &fakeAutostart{enableErr: errString("managed by policy")}
 	store := &fakePrefsStore{}
 	h := newDesktopAPI(desktopAPIOptions{

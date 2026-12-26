@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -51,8 +52,7 @@ func main() {
 		services = append(services, application.NewService(notifier))
 	}
 
-	var window *application.WebviewWindow
-	var tray *trayController
+	var primary atomic.Pointer[application.WebviewWindow]
 
 	// 仅由 WebView 调度检查，统一处理启动与定时器，避免重复访问更新源。
 	updates := newUpdateBridge(appVersion, updaterRef, func(v string) {
@@ -80,9 +80,8 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "com.matiastang.cc-select.desktop",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
-				if window != nil {
-					window.Restore()
-					window.Focus()
+				if window := primary.Load(); window != nil {
+					showWindow(window)
 				}
 			},
 		},
@@ -92,7 +91,7 @@ func main() {
 	autostartRef.svc = loginService(app.Autostart)
 	initUpdater(app, appVersion)
 
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "CC Select",
 		Width:     1120,
 		Height:    760,
@@ -102,7 +101,8 @@ func main() {
 	})
 
 	// US4：托盘常驻 + 关窗驻留/退出语义（FR-008/FR-009）。
-	tray = newTrayController(app, window, notifier)
+	primary.Store(window)
+	tray := newTrayController(app, window, notifier)
 	window.RegisterHook(events.Common.WindowClosing, tray.onWindowClosing)
 
 	// 远端预设（specs/004 US5）：与 CLI gui 同语义——后台解析，失败回落 builtin。
@@ -177,23 +177,25 @@ func initUpdater(app *application.App, appVersion string) {
 	}
 }
 
-// desktopAssetMatcher 先按 cc-select-desktop 前缀过滤（排除含相同平台子串的
-// CLI 资产），再交给默认平台/架构匹配。
+// 只匹配发布脚本中的三个更新制品，忽略 CLI、安装器和校验文件。
 func desktopAssetMatcher(req updater.CheckRequest, assets []github.ReleaseAsset) int {
-	filtered := make([]github.ReleaseAsset, 0, len(assets))
-	indexes := make([]int, 0, len(assets))
+	suffix := map[string]string{
+		"darwin/arm64":  "_darwin_arm64.zip",
+		"windows/amd64": "_windows_x64.zip",
+		"linux/amd64":   "_linux_x64.AppImage",
+	}[req.Platform+"/"+req.Arch]
+	if suffix == "" {
+		return -1
+	}
 	for i, a := range assets {
-		if strings.Contains(strings.ToLower(a.Name), "cc-select-desktop") {
-			filtered = append(filtered, a)
-			indexes = append(indexes, i)
+		tail, ok := strings.CutPrefix(a.Name, "cc-select-desktop_")
+		if !ok {
+			continue
+		}
+		version, ok := strings.CutSuffix(tail, suffix)
+		if ok && version != "" && !strings.Contains(version, "_") {
+			return i
 		}
 	}
-	if len(filtered) == 0 {
-		return -1
-	}
-	fi := github.DefaultAssetMatcher(req, filtered)
-	if fi < 0 {
-		return -1
-	}
-	return indexes[fi]
+	return -1
 }

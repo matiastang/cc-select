@@ -53,7 +53,9 @@ func (f *fakeServiceSync) sync(d prefs.DesktopPrefs) error {
 	return f.err
 }
 
-func newSettingsAPI(store *fakePrefsStore, sync *fakeServiceSync) http.Handler {
+func newSettingsAPI(t *testing.T, store *fakePrefsStore, sync *fakeServiceSync) http.Handler {
+	t.Helper()
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
 	return newDesktopAPI(desktopAPIOptions{
 		AppVersion:         "0.1.0",
 		EmbeddedCliVersion: "0.1.0",
@@ -67,7 +69,7 @@ func newSettingsAPI(store *fakePrefsStore, sync *fakeServiceSync) http.Handler {
 }
 
 func TestSettings_GetDefaults(t *testing.T) {
-	h := newSettingsAPI(&fakePrefsStore{}, &fakeServiceSync{})
+	h := newSettingsAPI(t, &fakePrefsStore{}, &fakeServiceSync{})
 	rec := doReq(h, http.MethodGet, "/api/v1/desktop/settings")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -81,7 +83,7 @@ func TestSettings_GetDefaults(t *testing.T) {
 
 func TestSettings_PutRoundTrip(t *testing.T) {
 	store := &fakePrefsStore{}
-	h := newSettingsAPI(store, &fakeServiceSync{})
+	h := newSettingsAPI(t, store, &fakeServiceSync{})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/desktop/settings",
 		strings.NewReader(`{"trayResident":false,"autoStart":true,"autoUpdateCheck":false}`)))
@@ -106,7 +108,7 @@ func TestSettings_PutRoundTrip(t *testing.T) {
 
 func TestSettings_PutMissingField400(t *testing.T) {
 	store := &fakePrefsStore{}
-	h := newSettingsAPI(store, &fakeServiceSync{})
+	h := newSettingsAPI(t, store, &fakeServiceSync{})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/desktop/settings",
 		strings.NewReader(`{"trayResident":false}`))) // 缺 autoStart/autoUpdateCheck
@@ -122,7 +124,7 @@ func TestSettings_ServiceSyncFailure503AndRollback(t *testing.T) {
 	store := &fakePrefsStore{
 		p: &prefs.Prefs{Desktop: &prefs.DesktopPrefs{TrayResident: true, AutoStart: false, AutoUpdateCheck: true}},
 	}
-	h := newSettingsAPI(store, &fakeServiceSync{err: errString("autostart unavailable")})
+	h := newSettingsAPI(t, store, &fakeServiceSync{err: errString("autostart unavailable")})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/desktop/settings",
 		strings.NewReader(`{"trayResident":true,"autoStart":true,"autoUpdateCheck":true}`)))
@@ -135,7 +137,7 @@ func TestSettings_ServiceSyncFailure503AndRollback(t *testing.T) {
 }
 
 func TestSettings_MethodGuard(t *testing.T) {
-	h := newSettingsAPI(&fakePrefsStore{}, &fakeServiceSync{})
+	h := newSettingsAPI(t, &fakePrefsStore{}, &fakeServiceSync{})
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/desktop/settings", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -144,7 +146,6 @@ func TestSettings_MethodGuard(t *testing.T) {
 }
 
 func TestSettings_RestoreOnFailure(t *testing.T) {
-	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
 	for _, tc := range []struct {
 		name   string
 		store  fakePrefsStore
@@ -157,7 +158,7 @@ func TestSettings_RestoreOnFailure(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sync := &fakeServiceSync{}
-			h := newSettingsAPI(&tc.store, sync)
+			h := newSettingsAPI(t, &tc.store, sync)
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/desktop/settings", strings.NewReader(`{"trayResident":false,"autoStart":true,"autoUpdateCheck":false}`)))
 			var got []bool

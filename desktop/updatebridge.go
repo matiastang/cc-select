@@ -12,8 +12,7 @@ import (
 )
 
 // 更新桥（US3，FR-006/FR-007；契约 contracts/desktop-api.md §2）。
-// 拦截 /api/v1/update*，把语义映射到 Wails Updater（headless）：前端
-// CheckUpdateButton / 更新卡片零改动（响应与 web 端点同构）。
+// 复用 Web 的查询结构。桌面下载仅暂存，确认重启后交由 Wails helper 替换。
 //
 // 红线（research R2）：桌面模式绝不调用 internal/updater 的二进制同路径替换——
 // 那会替换桌面 App 自身路径的假设不成立。
@@ -77,7 +76,7 @@ func (b *updateBridge) handleCheck(w http.ResponseWriter, r *http.Request) {
 		out["hasUpdate"] = true
 		out["assetName"] = rel.Artifact.Filename
 		out["releaseNotes"] = rel.Notes
-		if u, ok := rel.Metadata["html_url"].(string); ok {
+		if u, ok := rel.Metadata["github.release.htmlURL"].(string); ok {
 			out["htmlUrl"] = u
 		}
 	} else if err != nil {
