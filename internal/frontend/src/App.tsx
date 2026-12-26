@@ -34,7 +34,7 @@ export default function App() {
   const modules = useMemo(
     () =>
       buildNavModules({
-        desktop,
+        desktop: desktop === true,
         renderers: {
           providers: () => <ProvidersModule />,
           modeRoutes: () => <ModeRoutesModule />,
@@ -63,7 +63,7 @@ export default function App() {
     <ToastProvider>
       <TooltipProvider>
         <AppShell modules={modules} route={route} onNavigate={navigate}>
-          <CheckUpdateButton />
+          {desktop !== null && <CheckUpdateButton desktop={desktop} />}
           <ThemeSwitcher />
           <LanguageSwitcher />
         </AppShell>

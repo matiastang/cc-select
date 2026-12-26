@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
@@ -27,6 +28,7 @@ type updaterService interface {
 type updateBridge struct {
 	appVersion string
 	svc        updaterService
+	notify     func(string)
 	mu         sync.Mutex // 检查、下载与重启共享 Wails 的待更新版本，须串行。
 	pending    string
 	staged     bool
@@ -34,8 +36,8 @@ type updateBridge struct {
 }
 
 // newUpdateBridge 组装更新桥。svc 通常传 app.Updater（Init 之后的实例）。
-func newUpdateBridge(appVersion string, svc updaterService) http.Handler {
-	b := &updateBridge{appVersion: appVersion, svc: svc}
+func newUpdateBridge(appVersion string, svc updaterService, notify func(string)) http.Handler {
+	b := &updateBridge{appVersion: appVersion, svc: svc, notify: notify}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/update/check", b.handleCheck)
 	mux.HandleFunc("/api/v1/update", b.handleInstall)
@@ -60,10 +62,16 @@ func (b *updateBridge) handleCheck(w http.ResponseWriter, r *http.Request) {
 		"hasUpdate":      false,
 		"devBuild":       b.appVersion == "dev",
 	}
+	auto := r.URL.Query().Get("auto") == "1"
 	if b.staged {
 		out["status"] = "staged"
 		out["latestVersion"] = b.pending
+	} else if auto && !autoCheckEnabled(b.appVersion) {
+		out["status"] = "disabled"
 	} else if rel, err := b.svc.Check(r.Context()); err == nil && rel != nil {
+		if auto && b.notify != nil && b.pending != rel.Version {
+			b.notify(rel.Version)
+		}
 		b.pending = rel.Version
 		out["latestVersion"] = rel.Version
 		out["hasUpdate"] = true
@@ -139,4 +147,9 @@ func (b *updateBridge) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 	b.restarting = true
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func autoCheckEnabled(version string) bool {
+	p, err := prefs.Load()
+	return version != "dev" && err == nil && p.LoadDesktop().AutoUpdateCheck
 }

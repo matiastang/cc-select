@@ -12,7 +12,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/cc-select/cc-select/internal/i18n"
 	"github.com/cc-select/cc-select/internal/prefs"
@@ -55,12 +54,18 @@ func main() {
 	var window *application.WebviewWindow
 	var tray *trayController
 
+	// 仅由 WebView 调度检查，统一处理启动与定时器，避免重复访问更新源。
+	updates := newUpdateBridge(appVersion, updaterRef, func(v string) {
+		_ = notifier.SendNotification(notifications.NotificationOptions{
+			ID: "update-available", Title: "CC Select", Body: i18n.T("desktop.update.available", v),
+		})
+	})
 	app := application.New(application.Options{
 		Name:        "CC Select",
 		Description: "cc-select 桌面客户端",
 		Services:    services,
 		Assets: application.AssetOptions{
-			Handler: newBridge(web.HandlerWithCLI(resolveDesktopCLI), newUpdateBridge(appVersion, updaterRef), newDesktopAPI(desktopAPIOptions{
+			Handler: newBridge(web.HandlerWithCLI(resolveDesktopCLI), updates, newDesktopAPI(desktopAPIOptions{
 				AppVersion:         appVersion,
 				EmbeddedCliVersion: appVersion, // App 与内置 CLI 同源构建（contracts/release-assets.md §5）
 				Cli:                pathCliDetector{},
@@ -102,8 +107,6 @@ func main() {
 
 	// 远端预设（specs/004 US5）：与 CLI gui 同语义——后台解析，失败回落 builtin。
 	go presets.EnsureResolved(context.Background(), presets.DefaultOptions())
-
-	go startupUpdateCheck(app, notifier, appVersion)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
@@ -193,26 +196,4 @@ func desktopAssetMatcher(req updater.CheckRequest, assets []github.ReleaseAsset)
 		return -1
 	}
 	return indexes[fi]
-}
-
-// startupUpdateCheck 启动静默检查（FR-006，prefs.autoUpdateCheck 控制）：
-// 有新版本时经系统通知提醒（托盘形态下不开窗也可见）。
-func startupUpdateCheck(app *application.App, notifier *notifications.NotificationService, appVersion string) {
-	if appVersion == "dev" {
-		return // dev 构建无版本可比
-	}
-	p, err := prefs.Load()
-	if err != nil || !p.LoadDesktop().AutoUpdateCheck {
-		return
-	}
-	time.Sleep(3 * time.Second) // 等应用事件循环就绪再发通知
-	rel, err := app.Updater.Check(context.Background())
-	if err != nil || rel == nil {
-		return
-	}
-	_ = notifier.SendNotification(notifications.NotificationOptions{
-		ID:    "update-available",
-		Title: "CC Select",
-		Body:  i18n.T("desktop.update.available", rel.Version),
-	})
 }

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cc-select/cc-select/internal/prefs"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
@@ -65,7 +67,7 @@ func doReq(h http.Handler, method, path string) *httptest.ResponseRecorder {
 }
 
 func TestUpdateBridge_CheckHasUpdate(t *testing.T) {
-	h := newUpdateBridge("0.1.0", &fakeUpdater{release: newRel("0.2.0")})
+	h := newUpdateBridge("0.1.0", &fakeUpdater{release: newRel("0.2.0")}, nil)
 	rec := doReq(h, http.MethodGet, "/api/v1/update/check")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
@@ -81,7 +83,7 @@ func TestUpdateBridge_CheckHasUpdate(t *testing.T) {
 }
 
 func TestUpdateBridge_CheckUpToDate(t *testing.T) {
-	h := newUpdateBridge("0.1.0", &fakeUpdater{release: nil})
+	h := newUpdateBridge("0.1.0", &fakeUpdater{release: nil}, nil)
 	rec := doReq(h, http.MethodGet, "/api/v1/update/check")
 	var out map[string]any
 	json.NewDecoder(rec.Body).Decode(&out)
@@ -91,7 +93,7 @@ func TestUpdateBridge_CheckUpToDate(t *testing.T) {
 }
 
 func TestUpdateBridge_CheckFailureDegrades(t *testing.T) {
-	h := newUpdateBridge("0.1.0", &fakeUpdater{checkIn: context.DeadlineExceeded})
+	h := newUpdateBridge("0.1.0", &fakeUpdater{checkIn: context.DeadlineExceeded}, nil)
 	rec := doReq(h, http.MethodGet, "/api/v1/update/check")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("check 失败应温和降级 200, got %d", rec.Code)
@@ -105,7 +107,7 @@ func TestUpdateBridge_CheckFailureDegrades(t *testing.T) {
 
 func TestUpdateBridge_InstallSuccess(t *testing.T) {
 	f := &fakeUpdater{release: newRel("0.2.0")}
-	h := newUpdateBridge("0.1.0", f)
+	h := newUpdateBridge("0.1.0", f, nil)
 	doReq(h, http.MethodGet, "/api/v1/update/check")
 	rec := doReq(h, http.MethodPost, "/api/v1/update")
 	if rec.Code != http.StatusOK {
@@ -126,7 +128,7 @@ func TestUpdateBridge_InstallSuccess(t *testing.T) {
 
 func TestUpdateBridge_InstallLocked409(t *testing.T) {
 	f := &fakeUpdater{started: make(chan struct{}), block: make(chan struct{})}
-	h := newUpdateBridge("0.1.0", f)
+	h := newUpdateBridge("0.1.0", f, nil)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -145,7 +147,7 @@ func TestUpdateBridge_InstallLocked409(t *testing.T) {
 }
 
 func TestUpdateBridge_InstallChecksum422(t *testing.T) {
-	h := newUpdateBridge("0.1.0", &fakeUpdater{instErr: errString("checksum mismatch: SHA256SUMS")})
+	h := newUpdateBridge("0.1.0", &fakeUpdater{instErr: errString("checksum mismatch: SHA256SUMS")}, nil)
 	rec := doReq(h, http.MethodPost, "/api/v1/update")
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("checksum 失败应 422, got %d", rec.Code)
@@ -157,7 +159,7 @@ type errString string
 func (e errString) Error() string { return string(e) }
 
 func TestUpdateBridge_InstallOtherError500(t *testing.T) {
-	h := newUpdateBridge("0.1.0", &fakeUpdater{instErr: errString("network down")})
+	h := newUpdateBridge("0.1.0", &fakeUpdater{instErr: errString("network down")}, nil)
 	rec := doReq(h, http.MethodPost, "/api/v1/update")
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("其他错误应 500, got %d", rec.Code)
@@ -168,7 +170,7 @@ func TestUpdateBridge_InstallOtherError500(t *testing.T) {
 }
 
 func TestUpdateBridge_MethodGuards(t *testing.T) {
-	h := newUpdateBridge("0.1.0", &fakeUpdater{})
+	h := newUpdateBridge("0.1.0", &fakeUpdater{}, nil)
 	if rec := doReq(h, http.MethodPost, "/api/v1/update/check"); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST check = %d, want 405", rec.Code)
 	}
@@ -179,7 +181,7 @@ func TestUpdateBridge_MethodGuards(t *testing.T) {
 
 func TestUpdateBridge_RestartOnlyAfterStaging(t *testing.T) {
 	f := &fakeUpdater{release: newRel("1.2.3"), restartErr: errString("helper unavailable")}
-	h := newUpdateBridge("0.1.0", f)
+	h := newUpdateBridge("0.1.0", f, nil)
 	restart := func() int { return doReq(h, http.MethodPost, "/api/v1/update/restart").Code }
 	if restart() != 409 || f.restarts != 0 {
 		t.Fatal("accepted restart before staging")
@@ -207,5 +209,37 @@ func TestUpdateBridge_RestartOnlyAfterStaging(t *testing.T) {
 	}
 	if restart() != 409 {
 		t.Fatal("duplicate restart")
+	}
+}
+
+func TestUpdateBridge_AutoCheckPreference(t *testing.T) {
+	t.Setenv("CC_SELECT_CONFIG", filepath.Join(t.TempDir(), "providers.json"))
+	f := &fakeUpdater{release: newRel("1.2.3")}
+	var notifications []string
+	h := newUpdateBridge("0.1.0", f, func(v string) { notifications = append(notifications, v) })
+	path := "/api/v1/update/check"
+	if err := prefs.Save(&prefs.Prefs{Desktop: &prefs.DesktopPrefs{AutoUpdateCheck: false}}); err != nil {
+		t.Fatal(err)
+	}
+	doReq(h, http.MethodGet, path+"?auto=1")
+	if f.checks != 0 {
+		t.Fatal("auto check ignored user preference")
+	}
+	doReq(h, http.MethodGet, path)
+	if f.checks != 1 {
+		t.Fatal("manual check blocked")
+	}
+	if err := prefs.Save(&prefs.Prefs{}); err != nil {
+		t.Fatal(err)
+	}
+	doReq(h, http.MethodGet, path+"?auto=1")
+	f.release = newRel("1.2.4")
+	doReq(h, http.MethodGet, path+"?auto=1")
+	doReq(h, http.MethodGet, path+"?auto=1")
+	if len(notifications) != 1 || notifications[0] != "1.2.4" {
+		t.Fatalf("notifications=%v", notifications)
+	}
+	if f.checks != 4 {
+		t.Fatal("auto check blocked despite opt in")
 	}
 }
