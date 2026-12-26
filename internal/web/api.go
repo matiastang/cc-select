@@ -3,7 +3,6 @@ package web
 import (
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"github.com/cc-select/cc-select/internal/app"
 	"github.com/cc-select/cc-select/internal/config"
@@ -12,13 +11,8 @@ import (
 	"github.com/cc-select/cc-select/internal/presets"
 	"github.com/cc-select/cc-select/internal/profile"
 	"github.com/cc-select/cc-select/internal/router"
-	"github.com/cc-select/cc-select/internal/routes"
-	"github.com/cc-select/cc-select/internal/updater"
-	"github.com/cc-select/cc-select/internal/version"
 	"net/http"
 	"strings"
-	"sync"
-	"time"
 )
 
 // providerDTO 是列表视图（GET /providers）里单个 provider 的精简表示。
@@ -108,71 +102,6 @@ func (h *apiHandler) handleProviderItem(w http.ResponseWriter, r *http.Request) 
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
-}
-
-// handleUpdateCheck 处理 GET：查询是否有新版本（只读，不拒绝 brew/scoop——
-// 只读查询对所有安装方式都有意义；拒绝是 POST 的职责）。
-func (h *apiHandler) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	res, err := updater.Check(r.Context(), updater.Options{GitHubToken: updater.GitHubTokenFromEnv()})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"currentVersion": res.Current,
-		"latestVersion":  res.Latest,
-		"hasUpdate":      res.HasUpdate,
-		"devBuild":       res.DevBuild,
-		"assetName":      res.AssetName,
-		"releaseNotes":   res.ReleaseNotes,
-		"htmlUrl":        res.HTMLURL,
-	})
-}
-
-// updateMu 串行化安装点击：两个并发 Replace 会竞争同一路径
-// （Windows .old 删除 / Unix rename 目标）。第二个调用方得 409。
-var updateMu sync.Mutex
-
-// handleUpdateRun 处理 POST：跑完整更新流水线。
-// 关键正确性：替换后本 server 进程继续服务（Unix 持有旧 inode；Windows 走
-// renamed-.old），响应正常返回 restartRequired=true，新版本在下次启动生效。
-func (h *apiHandler) handleUpdateRun(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !updateMu.TryLock() {
-		writeError(w, http.StatusConflict, i18n.T("errors.update.locked"))
-		return
-	}
-	defer updateMu.Unlock()
-
-	out, err := updater.Run(r.Context(), updater.Options{GitHubToken: updater.GitHubTokenFromEnv()})
-	if err != nil {
-		var refused *updater.RefusedError
-		if errors.As(err, &refused) {
-			// 409 + kind：前端据此渲染精确的升级指引（brew/scoop/dev/不可写）。
-			writeJSON(w, http.StatusConflict, map[string]any{
-				"error":   err.Error(),
-				"refused": true,
-				"kind":    refused.Kind,
-			})
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":          "installed",
-		"fromVersion":     out.FromVersion,
-		"toVersion":       out.ToVersion,
-		"message":         out.Message,
-		"restartRequired": out.Installed,
-	})
 }
 
 func (h *apiHandler) listProviders(w http.ResponseWriter, _ *http.Request) {
@@ -531,90 +460,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-// ---- Mode P 路由/守护端点（specs/001 contracts/web-api.md §2–4） ----
-
-// routeEntryDTO 是路由表条目的 API 表示（tid 恒为短码，与 CLI 展示规则一致）。
-type routeEntryDTO struct {
-	TID       string `json:"tid"`
-	Provider  string `json:"provider"`
-	UpdatedAt string `json:"updatedAt"`
-}
-
-// ensureRouterFn 是 web 侧 ensure 注入点：生产走 router.EnsureDeps + SpawnDetached，
-// 测试换桩（避免真拉进程）。
-var ensureRouterFn = func() (string, error) {
-	deps := router.EnsureDeps{Spawn: router.SpawnDetached, SelfVersion: version.Version}
-	return deps.Ensure()
-}
-
-// handleRoutes 处理 GET（列路由 + daemon 状态）与 DELETE（prune）。
-func (h *apiHandler) handleRoutes(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		entries, err := routes.List()
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		running, addr, ver := false, "", ""
-		if a, aerr := router.ResolveAddr(); aerr == nil {
-			addr = a
-			if hi, perr := router.Probe(a); perr == nil {
-				running, ver = true, hi.Version
-			}
-		}
-		out := make([]routeEntryDTO, 0, len(entries))
-		for _, e := range entries {
-			tid := e.TID
-			if len(tid) > 12 {
-				tid = tid[:12]
-			}
-			out = append(out, routeEntryDTO{TID: tid, Provider: e.Provider, UpdatedAt: e.UpdatedAt.Format(time.RFC3339)})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"router": map[string]any{"running": running, "addr": addr, "version": ver},
-			"routes": out,
-		})
-	case http.MethodDelete:
-		q := r.URL.Query().Get("olderThan")
-		if q == "" {
-			q = "168h"
-		}
-		d, err := time.ParseDuration(q)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid olderThan: "+err.Error())
-			return
-		}
-		if d <= 0 {
-			writeError(w, http.StatusBadRequest, "olderThan must be positive")
-			return
-		}
-		n, err := routes.Prune(d)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"pruned": n})
-	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-// handleRouterEnsure 处理 POST /router/ensure（GUI「启动/修复路由服务」）。
-func (h *apiHandler) handleRouterEnsure(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	addr, err := h.ensureRouter(r.Context())
-	if err != nil {
-		// 503 + 可诊断错误与恢复指引（FR-011）。
-		writeError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"running": true, "addr": addr})
 }
 
 // restoreEnvFromTruth 在 raw（profile settings.json 原文）是「仅含代理 BASE_URL 的
