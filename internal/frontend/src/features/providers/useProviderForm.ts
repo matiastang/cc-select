@@ -91,6 +91,11 @@ export function useProviderDraft(props: JsonFormProps) {
     if (requestedPreset === CUSTOM_PRESET_ID) {
       setPresetId(requestedPreset);
       setPresetDetail(null);
+      setSettings((prev) => {
+        const env = { ...(prev.env as EnvFieldValues) };
+        for (const field of AUTH_FIELDS) delete env[field];
+        return { ...prev, env };
+      });
       requestPreset(null);
       return;
     }
@@ -117,6 +122,7 @@ export function useProviderDraft(props: JsonFormProps) {
   }, [requestedPreset]);
 
   return {
+    isEdit,
     id,
     setId,
     name,
@@ -136,7 +142,16 @@ export function useProviderDraft(props: JsonFormProps) {
     setErr,
   };
 }
+// A changed target must not inherit either credential, even when JSON moves it between fields.
+function clearInheritedAuth(before: EnvFieldValues, next: EnvFieldValues) {
+  const old = AUTH_FIELDS.map((field) => before[field]).filter(Boolean);
+  for (const field of AUTH_FIELDS) {
+    if (old.includes(next[field])) delete next[field];
+  }
+}
+
 export function useProviderFields({
+  isEdit,
   settings,
   setSettings,
   presetDetail,
@@ -202,6 +217,11 @@ export function useProviderFields({
     }
   }, [settings, lastSavedJson]);
 
+  // In a new custom form the key may be typed before the first URL.
+  const initialUrlPending = useRef(!isEdit);
+  const bindTarget = () => {
+    initialUrlPending.current = false;
+  };
   const updateEnv = (patch: EnvFieldValues) => {
     setSettings((prev) => {
       const nextEnv = { ...(prev.env as EnvFieldValues) };
@@ -213,6 +233,12 @@ export function useProviderFields({
           nextEnv[k] = v;
         }
       }
+      if (
+        "ANTHROPIC_BASE_URL" in patch &&
+        nextEnv.ANTHROPIC_BASE_URL !== env.ANTHROPIC_BASE_URL &&
+        (presetDetail || !initialUrlPending.current)
+      )
+        clearInheritedAuth(env, nextEnv);
       return { ...prev, env: nextEnv };
     });
   };
@@ -222,6 +248,7 @@ export function useProviderFields({
   };
 
   const handleApiKeyChange = (value: string) => {
+    if (env.ANTHROPIC_BASE_URL) bindTarget();
     updateEnv({ [authField]: value });
   };
 
@@ -229,12 +256,7 @@ export function useProviderFields({
     const newAuthField = selection || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
     setSettings((prev) => {
       const prevEnv = { ...(prev.env as EnvFieldValues) };
-      const oldKey = authField;
-      const value = prevEnv[oldKey] || "";
-      delete prevEnv[oldKey];
-      // 如果旧值只是模板占位符，迁移后会导致输入框为空但校验失败；
-      // 这种情况下清空，让用户重新输入。
-      prevEnv[newAuthField] = placeholdersIn(value).length > 0 ? "" : value;
+      if (newAuthField !== authField) clearInheritedAuth(env, prevEnv);
       prevEnv._auth_field = newAuthField;
       return { ...prev, env: prevEnv };
     });
@@ -252,6 +274,15 @@ export function useProviderFields({
       if (typeof parsed !== "object" || Array.isArray(parsed) || parsed === null) {
         setJsonError(t("errors.jsonObject"));
         return;
+      }
+      if (parsed.env && typeof parsed.env === "object") {
+        const nextField =
+          parsed.env._auth_field || presetDetail?.authField || "ANTHROPIC_AUTH_TOKEN";
+        if (parsed.env.ANTHROPIC_BASE_URL !== env.ANTHROPIC_BASE_URL || nextField !== authField) {
+          clearInheritedAuth(env, parsed.env);
+          setJsonText(JSON.stringify(parsed, null, 2));
+        }
+        if (parsed.env.ANTHROPIC_BASE_URL) bindTarget();
       }
       setJsonError("");
       setSettings(parsed);
@@ -279,6 +310,7 @@ export function useProviderFields({
     requiredEnvKeys,
     jsonText,
     jsonError,
+    bindTarget,
     handleFieldChange,
     handleApiKeyChange,
     handleAuthFieldChange,

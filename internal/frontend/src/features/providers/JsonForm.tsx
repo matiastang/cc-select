@@ -284,11 +284,9 @@ function AdvancedFields({
     env,
     authField,
     apiFormat,
-    apiKey,
     jsonText,
     jsonError,
     handleFieldChange,
-    handleApiKeyChange,
     handleAuthFieldChange,
     handleApiFormatChange,
     handleJsonChange,
@@ -314,13 +312,11 @@ function AdvancedFields({
           preset={presetDetail}
           values={env}
           onChange={handleFieldChange}
-          apiKey={apiKey}
-          onApiKeyChange={handleApiKeyChange}
+          onTargetBlur={fields.bindTarget}
           apiFormat={apiFormat}
           onApiFormatChange={handleApiFormatChange}
           authField={authField}
           onAuthFieldChange={handleAuthFieldChange}
-          hideApiKey
         />
 
         <FormField label={t("form.modeLabel")} htmlFor={modeControlId}>

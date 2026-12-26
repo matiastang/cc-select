@@ -52,3 +52,48 @@ describe("provider credentials", () => {
     expect(calls.mock.calls.some(([, init]) => init?.method)).toBe(false);
   });
 });
+
+describe("changing a credential target", () => {
+  it.each(["field", "json", "auth"])(
+    "invalidates saved keys on %s change before probe and save",
+    async (source) => {
+      const onSaved = await edit();
+      const next = "https://next.test";
+      if (source === "field") change("env-field-ANTHROPIC_BASE_URL", next);
+      if (source === "auth") change("provider-auth-field-select", "ANTHROPIC_API_KEY");
+      if (source === "json")
+        change(
+          "provider-json-textarea",
+          JSON.stringify({ env: { ...settings.env, ANTHROPIC_BASE_URL: next } }),
+        );
+      expect(get("provider-api-key-input")).toHaveValue("");
+      expect(get("probe-test-button")).toBeDisabled();
+      save();
+      expect(calls.mock.calls.some(([, init]) => init?.method)).toBe(false);
+      change("provider-api-key-input", "fresh");
+      fireEvent.click(get("probe-test-button"));
+      await screen.findByTestId("probe-result");
+      save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      const writes = calls.mock.calls.filter(([, init]) => init?.method);
+      expect(writes).toHaveLength(2);
+      for (const [, init] of writes) {
+        expect(init.body).toContain("fresh");
+        expect(init.body).not.toContain("original");
+      }
+    },
+  );
+  it("drops both saved key types including references, while retaining an explicit new JSON value", async () => {
+    const env = {
+      ...settings.env,
+      ANTHROPIC_API_KEY: "$keychain:cc-select:demo:ANTHROPIC_API_KEY",
+    };
+    await edit({ settings: { env } });
+    change(
+      "provider-json-textarea",
+      JSON.stringify({ env: { ...env, [token]: "new", ANTHROPIC_BASE_URL: "https://other.test" } }),
+    );
+    expect(json().env).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(get("provider-api-key-input")).toHaveValue("new");
+  });
+});
